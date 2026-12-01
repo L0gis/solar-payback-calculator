@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solar payback calculator (UK)</title>
+<style>
+:root{--bg:#eef2f4;--card:#fbfcfc;--ink:#14232b;--mute:#5b6b73;--line:#cfd9de;--sun:#d98a00;--fin:#0f7c8a;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#10191e;--card:#17232a;--ink:#e6eef1;--mute:#93a5ad;--line:#2b3b44;--sun:#f0b030;--fin:#4fc3d1;--bad:#ff8a80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+h1,h2{font-family:"Iowan Old Style",Palatino,"Palatino Linotype",Georgia,serif;font-weight:600;margin:0}
+header{padding:28px 20px 8px;max-width:1200px;margin:auto}
+h1{font-size:2rem}header p{margin:6px 0 0;color:var(--mute);max-width:60ch}
+main{display:grid;gap:18px;padding:16px 20px 40px;max-width:1200px;margin:auto}
+@media(min-width:960px){main{grid-template-columns:380px 1fr;align-items:start}}
+fieldset{background:var(--card);border:1px solid var(--line);border-radius:6px;margin:0 0 14px;padding:12px 14px 14px}
+legend{font-family:Georgia,serif;font-size:1.05rem;padding:0 6px}
+label{display:block;font-size:.85rem;color:var(--mute);margin-top:9px}
+input,select{width:100%;margin-top:3px;padding:7px 8px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:4px}
+input[type=checkbox],input[type=radio]{width:auto;margin:0 6px 0 0}
+label.chk{display:flex;align-items:center;color:var(--ink)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--sun);outline-offset:1px}
+button{font:inherit;padding:7px 12px;border-radius:4px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer;margin-top:10px}
+button.alt{background:none;color:var(--ink)}
+.status{font-size:.85rem;margin-top:8px;color:var(--mute)}.warn{color:var(--bad)}
+.res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:14px;margin-bottom:14px;overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.88rem;white-space:nowrap}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right}
+th:first-child,td:first-child{text-align:left}th{color:var(--mute);font-weight:500}
+tr.sel{background:color-mix(in srgb,var(--sun) 14%,transparent)}tbody tr{cursor:pointer}
+canvas{width:100%;height:290px;display:block}
+.sum{color:var(--mute);margin:0 0 10px}.notes{font-size:.82rem;color:var(--mute);padding-left:18px}
+</style>
+</head>
+<body>
+<header>
+<h1>Solar payback calculator</h1>
+<p>Upload your electricity usage, describe a system, and compare battery sizes, cash versus finance, over 25 years. Everything runs in your browser; your data never leaves it.</p>
+</header>
+<main>
+<form id="f" onsubmit="return false">
+<fieldset><legend>Your usage</legend>
+<label>Usage CSV from your supplier or smart meter<input type="file" id="file" accept=".csv,.txt,.tsv"></label>
+<div id="map" hidden>
+<label class="chk"><input type="checkbox" id="hdr" checked>First row is a header</label>
+<div class="two"><label>Date / start-time column<select id="cd"></select></label>
+<label>Separate time column<select id="ct"></select></label>
+<label>Usage column<select id="cv"></select></label>
+<label>Unit<select id="cu"><option>kWh</option><option>Wh</option></select></label></div></div>
+<div class="status" id="status">No file yet. Upload one, or use a typical home.</div>
+<div class="two"><label>Typical home: kWh/year<input id="ann" type="number" value="3500" step="100"></label>
+<div><button type="button" class="alt" id="typ">Use typical home</button></div></div>
+</fieldset>
+<fieldset id="solar"><legend>Solar system</legend><div class="two" data-f="solar"></div>
+<label>Region<select id="reg"><option value="1000">Southern England</option><option value="950" selected>Midlands / East</option><option value="900">Northern England / Wales</option><option value="850">Scotland / N. Ireland</option></select></label></fieldset>
+<fieldset><legend>Tariff</legend><div class="two" data-f="tariff"></div></fieldset>
+<fieldset><legend>Batteries</legend><div data-f="batt"></div>
+<label class="chk"><input type="checkbox" id="gc">Charge from the grid in the off-peak window</label></fieldset>
+<fieldset><legend>Long-term assumptions</legend>
+<label>Scenario<select id="scn"><option value="c">Cautious</option><option value="m" selected>Central</option><option value="o">Optimistic</option></select></label>
+<div class="two" data-f="long"></div></fieldset>
+<fieldset><legend>Finance option</legend><div class="two" data-f="fin"></div></fieldset>
+</form>
+<section>
+<div class="res"><p class="sum" id="sum"></p>
+<table><thead><tr><th>Battery</th><th>Upfront</th><th>Year-1 saving</th><th>Solar used on site</th><th>Self-sufficient</th><th>Payback (cash)</th><th>Payback (finance)</th><th>NPV (cash)</th><th>IRR (cash)</th><th>25-yr gain (cash)</th></tr></thead><tbody id="tb"></tbody></table>
+<p class="status">Click a row to chart it.</p></div>
+<div class="res"><h2 id="ct2" style="font-size:1.15rem;margin-bottom:8px">Cumulative cash position</h2><canvas id="cv2"></canvas></div>
+<div class="res"><ul class="notes">
+<li>This is an estimate, not a quote or financial advice. Generation uses typical UK yields adjusted for tilt, orientation and shading; use an installer's survey for real figures.</li>
+<li>Each month is modelled as one typical day, hour by hour. Standing charges, VAT, battery replacement and maintenance are not modelled.</li>
+<li>Savings grow with import-price inflation and shrink with panel degradation. Export income does not inflate.</li>
+<li>CSV timestamps are read as local time; daily-only data is spread across the day with a typical home shape.</li></ul></div>
+</section>
+</main>
+<script>
+const $=i=>document.getElementById(i),N=i=>parseFloat($(i).value)||0;
+const DIM=[31,28.25,31,30,31,30,31,31,30,31,30,31],IDX=[1.2,1.1,1,.9,.85,.8,.8,.8,.85,.95,1.1,1.2];
+const FR=[2.5,4.5,8,11.5,13.5,14,14,12,9,6,3.5,1.5],MID=[15,45,74,105,135,166,196,227,258,288,319,349];
+const norm=a=>{const s=a.reduce((x,y)=>x+y,0);return a.map(v=>v/s)};
+const SH=norm([2,1.5,1.3,1.2,1.2,1.5,2.5,4,4.5,3.5,3,3,3.2,3,2.8,3,4,6,7,6.5,5.5,4.5,3.5,2.5]);
+const FIELDS={solar:[['kwp','System size (kWp)',4,.1],['tilt','Roof tilt (°)',35,1],['az','Orientation (° from south; − east, + west)',0,5],['shade','Shading loss (%)',0,1],['cpk','Cost per kWp (£)',1600,50],['invc','Inverter replacement (£)',900,50]],
+tariff:[['pk','Peak rate (p/kWh)',27,.1],['of','Off-peak rate (p/kWh)',8,.1],['seg','Export rate, SEG (p/kWh)',12,.1],['os','Off-peak starts (hour)',0,1],['oe','Off-peak ends (hour)',7,1]],
+batt:[['sizes','Sizes to compare (kWh, comma-separated)','5, 10, 13.5',0,'text'],['cpb','Cost per kWh (£)',650,10],['rte','Round-trip efficiency (%)',90,1],['mp','Max charge/discharge (kW)',3.6,.1]],
+long:[['g','Import price inflation (%/yr)',4,.5],['deg','Panel degradation (%/yr)',.5,.1],['disc','Discount rate (%)',4,.5],['yf','Yield vs typical (%)',100,1],['iy','Inverter replaced in year',15,1]],
+fin:[['dep','Deposit (%)',30,5],['apr','Loan APR (%)',0,.1],['term','Loan term (years)',10,1]]};
+const SCN={c:{g:2,deg:.8,disc:6,yf:92,iy:12},m:{g:4,deg:.5,disc:4,yf:100,iy:15},o:{g:6,deg:.4,disc:3,yf:105,iy:18}};
+document.querySelectorAll('[data-f]').forEach(el=>{el.innerHTML=FIELDS[el.dataset.f].map(([id,l,v,s,t])=>`<label>${l}<input id="${id}" type="${t||'number'}" value="${v}" ${s?`step="${s}"`:''}></label>`).join('')});
+let P=null,ROWS=null,SEL=0,G=null;
+
+/* ---------- CSV ---------- */
+function parseRows(t,d){const rows=[];let r=[],f='',q=false;for(let i=0;i<t.length;i++){const c=t[i];
+if(q){if(c=='"'){if(t[i+1]=='"'){f+='"';i++}else q=false}else f+=c}
+else if(c=='"')q=true;else if(c==d){r.push(f);f=''}
+else if(c=='\n'||c=='\r'){if(c=='\r'&&t[i+1]=='\n')i++;r.push(f);f='';rows.push(r);r=[]}else f+=c}
+if(f||r.length){r.push(f);rows.push(r)}return rows.filter(r=>r.some(x=>x.trim()))}
+function pd(s){s=(s||'').trim();let m=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})(?:[ T,]+(\d{1,2}):(\d{2}))?/);
+if(m)return new Date(+m[3],m[2]-1,+m[1],+(m[4]||0),+(m[5]||0));
+m=s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/);if(m)return new Date(+m[1],m[2]-1,+m[3],+(m[4]||0),+(m[5]||0));
+const t=Date.parse(s);return isNaN(t)?null:new Date(t)}
+$('file').onchange=e=>{const fl=e.target.files[0];if(!fl)return;const rd=new FileReader();
+rd.onload=()=>{const t=rd.result,l=t.split(/\r?\n/)[0],d=[',',';','\t'].map(c=>[c,l.split(c).length]).sort((a,b)=>b[1]-a[1])[0][0];
+ROWS=parseRows(t,d);const h=ROWS[0]||[];const opts=h.map((x,i)=>`<option value="${i}">${x.trim()||'Column '+(i+1)}</option>`).join('');
+$('cd').innerHTML=opts;$('cv').innerHTML=opts;$('ct').innerHTML='<option value="-1">None</option>'+opts;
+const low=h.map(x=>x.toLowerCase());let di=low.findIndex(x=>/date|time|start|period/.test(x)),vi=low.findIndex(x=>/kwh|consum|usage|import|energy|reading/.test(x)&&!/cost|price|rate/.test(x));
+$('cd').value=Math.max(di,0);$('cv').value=vi>=0?vi:Math.min(1,h.length-1);$('map').hidden=false;build()};rd.readAsText(fl)};
+['hdr','cd','ct','cv','cu'].forEach(i=>$(i).addEventListener('change',()=>ROWS&&build()));
+function build(){const st=$('status');st.className='status';const data=ROWS.slice($('hdr').checked?1:0),di=+$('cd').value,ti=+$('ct').value,vi=+$('cv').value,k=$('cu').value=='Wh'?.001:1,pts=[];
+for(const r of data){const d=pd(ti>=0?r[di]+' '+r[ti]:r[di]),v=parseFloat((r[vi]||'').replace(/[^0-9.eE-]/g,''));if(d&&isFinite(v))pts.push([d,v*k])}
+if(pts.length<10){P=null;st.className='status warn';st.textContent='Could not read enough rows. Check the date and usage columns.';return run()}
+pts.sort((a,b)=>a[0]-b[0]);const df=[];for(let i=1;i<Math.min(pts.length,2000);i++)df.push((pts[i][0]-pts[i-1][0])/6e4);df.sort((a,b)=>a-b);
+const step=df[df.length>>1]||30,daily=step>=1380,sum=[...Array(12)].map(()=>Array(24).fill(0)),days=[...Array(12)].map(()=>new Set());
+for(const[d,v]of pts){const m=d.getMonth(),dk=d.getFullYear()*10000+m*100+d.getDate();days[m].add(dk);
+if(daily)for(let h=0;h<24;h++)sum[m][h]+=v*SH[h];else sum[m][d.getHours()]+=v}
+const have=[...Array(12).keys()].filter(m=>days[m].size>=3);
+P=fill(m=>sum[m].map(x=>x/days[m].size),have);
+const tot=P.reduce((a,p,m)=>a+p.reduce((x,y)=>x+y,0)*DIM[m],0);
+st.innerHTML=`${pts.length.toLocaleString()} readings (${daily?'daily':Math.round(step)+'-minute'} data), ${have.length} of 12 months. Annual use: ${Math.round(tot).toLocaleString()} kWh.`+(have.length<12?` <span class="warn">Less than a year of data: missing months are scaled from the months you have using a typical UK seasonal pattern.</span>`:'');run()}
+function fill(get,have){const base=Array(24).fill(0);have.forEach(m=>{const p=get(m);for(let h=0;h<24;h++)base[h]+=p[h]/IDX[m]/have.length});
+return[...Array(12).keys()].map(m=>have.includes(m)?get(m):base.map(x=>x*IDX[m]))}
+$('typ').onclick=()=>{const a=N('ann'),mi=IDX.reduce((s,x,i)=>s+x*DIM[i],0)/365;P=[...Array(12).keys()].map(m=>SH.map(s=>s*a/365*IDX[m]/mi));
+$('status').className='status';$('status').textContent=`Using a typical home profile at ${Math.round(a).toLocaleString()} kWh/year.`;run()};
+
+/* ---------- model ---------- */
+const isOff=h=>{const s=N('os'),e=N('oe');return s==e?false:s<e?h>=s&&h<e:h>=s||h<e};
+function genProfile(){const az=N('az')*Math.PI/180,of=Math.max(.3,1-.16*(1-Math.cos(az))),tf=Math.max(.3,1-.00012*Math.pow(N('tilt')-35,2));
+const ann=N('kwp')*(+$('reg').value)*of*tf*(1-N('shade')/100)*N('yf')/100;
+return FR.map((f,m)=>{const L=12.25+4.25*Math.cos(2*Math.PI*(MID[m]-172)/365),d=ann*f/100/DIM[m],w=[...Array(24).keys()].map(h=>Math.max(0,Math.sin(Math.PI*(h+.5-(12.5-L/2))/L))),s=w.reduce((a,b)=>a+b,0)||1;return w.map(x=>x/s*d)})}
+function sim(cap){const rte=N('rte')/100,mp=N('mp'),gc=$('gc').checked;let pk=0,of=0,ex=0,gen=0,dem=0,r0=0;
+for(let m=0;m<12;m++){let soc=0;for(let pass=0;pass<2;pass++){const a=[0,0,0,0,0,0];
+for(let h=0;h<24;h++){const d=P[m][h],g=G[m][h],off=isOff(h);let dir=Math.min(d,g),r=d-dir,s=g-dir,gi=0;
+if(cap>0){const ci=Math.max(0,Math.min(s,mp,(cap-soc)/rte));soc+=ci*rte;s-=ci;
+if(r>0&&!(gc&&off)){const o=Math.min(r,mp,soc);soc-=o;r-=o}
+if(gc&&off){const c2=Math.max(0,Math.min(mp,(cap-soc)/rte));soc+=c2*rte;gi=c2}}
+const imp=r+gi;off?a[1]+=imp:a[0]+=imp;a[2]+=s;a[3]+=g;a[4]+=d;a[5]+=r}
+if(pass){const f=DIM[m];pk+=a[0]*f;of+=a[1]*f;ex+=a[2]*f;gen+=a[3]*f;dem+=a[4]*f;r0+=a[5]*f}}}
+return{pk,of,ex,gen,dem,su:gen?1-ex/gen:0,ss:dem?1-r0/dem:0}}
+const npv=(cf,r)=>cf.reduce((s,v,t)=>s+v/Math.pow(1+r,t),0);
+function irr(cf){let lo=-.9,hi=1;if(npv(cf,lo)*npv(cf,hi)>0)return null;for(let i=0;i<60;i++){const m=(lo+hi)/2;npv(cf,lo)*npv(cf,m)<=0?hi=m:lo=m}return(lo+hi)/2}
+function payback(cf){let c=cf[0];if(c>=0)return 0;for(let t=1;t<cf.length;t++){const p=c;c+=cf[t];if(c>=0&&cf[t]>0)return t-1-p/cf[t]}return null}
+const cum=cf=>cf.map((_,i)=>cf.slice(0,i+1).reduce((a,b)=>a+b,0));
+const gbp=v=>(v<0?'−':'')+'£'+Math.abs(Math.round(v)).toLocaleString('en-GB');
+const yrs=v=>v==null?'>25 yrs':v.toFixed(1)+' yrs';
+function run(){if(!P){$('tb').innerHTML='<tr><td colspan="10" style="text-align:left;color:var(--mute)">Upload a CSV or choose a typical home to see results.</td></tr>';draw(null);return}
+G=genProfile();const pk=N('pk'),of=N('of'),seg=N('seg'),g=N('g')/100,deg=N('deg')/100,disc=N('disc')/100,iy=N('iy');
+let base=0,dem=0;P.forEach((p,m)=>p.forEach((v,h)=>{base+=v*DIM[m]*(isOff(h)?of:pk)/100;dem+=v*DIM[m]}));
+const sizes=[0,...$('sizes').value.split(',').map(parseFloat).filter(x=>x>0)].slice(0,6);
+const dep=N('dep')/100,term=N('term'),apr=N('apr')/1200,n=term*12;
+ROWS_R=sizes.map(sz=>{const s=sim(sz),cost=N('kwp')*N('cpk')+sz*N('cpb'),imp=(s.pk*pk+s.of*of)/100,si=base-imp,er=s.ex*seg/100;
+const cf=[-cost];for(let t=1;t<=25;t++){const d=Math.pow(1-deg,t-1);let v=si*d*Math.pow(1+g,t-1)+er*d;if(t==iy)v-=N('invc');cf.push(v)}
+const loan=cost*(1-dep),pm=loan?(apr?loan*apr/(1-Math.pow(1+apr,-n)):loan/n):0,cfF=cf.slice();cfF[0]=-cost*dep;for(let t=1;t<=Math.min(term,25);t++)cfF[t]-=pm*12;
+return{sz,cost,s1:si+er,su:s.su,ss:s.ss,cf,cfF,pb:payback(cf),pf:payback(cfF),npv:npv(cf,disc),irr:irr(cf),gain:cf.reduce((a,b)=>a+b,0),gen:s.gen,fint:pm*12*term-loan}});
+if(SEL>=ROWS_R.length)SEL=0;
+$('sum').textContent=`Annual use ${Math.round(dem).toLocaleString()} kWh. Estimated generation ${Math.round(ROWS_R[0].gen).toLocaleString()} kWh/year (${Math.round(ROWS_R[0].gen/Math.max(N('kwp'),.01))} kWh per kWp).`;
+$('tb').innerHTML=ROWS_R.map((r,i)=>`<tr data-i="${i}" class="${i==SEL?'sel':''}"><td>${r.sz?r.sz+' kWh':'No battery'}</td><td>${gbp(r.cost)}</td><td>${gbp(r.s1)}</td><td>${Math.round(r.su*100)}%</td><td>${Math.round(r.ss*100)}%</td><td>${yrs(r.pb)}</td><td>${yrs(r.pf)}</td><td>${gbp(r.npv)}</td><td>${r.irr==null?'–':(r.irr*100).toFixed(1)+'%'}</td><td>${gbp(r.gain)}</td></tr>`).join('');
+draw(ROWS_R[SEL])}
+let ROWS_R=[];
+$('tb').onclick=e=>{const tr=e.target.closest('tr[data-i]');if(tr){SEL=+tr.dataset.i;run()}};
+
+/* ---------- chart ---------- */
+function draw(r){const c=$('cv2'),x=c.getContext('2d'),dp=devicePixelRatio||1,W=c.clientWidth,H=c.clientHeight;c.width=W*dp;c.height=H*dp;x.setTransform(dp,0,0,dp,0,0);x.clearRect(0,0,W,H);
+const cs=getComputedStyle(document.documentElement),col=n=>cs.getPropertyValue(n).trim();
+if(!r){x.fillStyle=col('--mute');x.fillText('Results will appear here.',20,30);return}
+const a=cum(r.cf),b=cum(r.cfF),all=a.concat(b),lo=Math.min(...all,0),hi=Math.max(...all,1),L=56,R=12,T=14,B=44,X=t=>L+(W-L-R)*t/25,Y=v=>T+(H-T-B)*(1-(v-lo)/(hi-lo));
+x.font='12px system-ui';x.fillStyle=col('--mute');x.strokeStyle=col('--line');x.lineWidth=1;
+for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4;x.beginPath();x.moveTo(L,Y(v));x.lineTo(W-R,Y(v));x.stroke();x.textAlign='right';x.fillText(gbp(v/1000*1000).replace(/,\d{3}$/,m=>m),L-6,Y(v)+4)}
+x.textAlign='center';for(let t=0;t<=25;t+=5)x.fillText(t,X(t),H-B+16);x.fillText('Years',(L+W-R)/2,H-B+32);
+x.strokeStyle=col('--ink');x.lineWidth=1.5;x.beginPath();x.moveTo(L,Y(0));x.lineTo(W-R,Y(0));x.stroke();
+const line=(arr,cl,dash)=>{x.strokeStyle=cl;x.lineWidth=2.5;x.setLineDash(dash);x.beginPath();arr.forEach((v,t)=>t?x.lineTo(X(t),Y(v)):x.moveTo(X(t),Y(v)));x.stroke();x.setLineDash([])};
+line(a,col('--sun'),[]);line(b,col('--fin'),[7,5]);
+x.textAlign='left';x.fillStyle=col('--sun');x.fillText('— Cash purchase',L+8,T+12);x.fillStyle=col('--fin');x.fillText('- - Finance (deposit + loan payments)',L+130,T+12)}
+document.getElementById('f').addEventListener('input',e=>{if(e.target.id=='file')return;clearTimeout(window._t);window._t=setTimeout(run,120)});
+$('scn').onchange=()=>{const s=SCN[$('scn').value];for(const k in s)$(k).value=s[k];run()};
+addEventListener('resize',()=>ROWS_R[SEL]&&draw(ROWS_R[SEL]));
+$('typ').click();
+</script>
+</body>
+</html>
