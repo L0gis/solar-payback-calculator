@@ -109,19 +109,21 @@ rd.onload=()=>{const t=rd.result,l=t.split(/\r?\n/)[0],d=[',',';','\t'].map(c=>[
 ROWS=parseRows(t,d);const h=ROWS[0]||[];const opts=h.map((x,i)=>`<option value="${i}">${x.trim()||'Column '+(i+1)}</option>`).join('');
 $('cd').innerHTML=opts;$('cv').innerHTML=opts;$('ct').innerHTML='<option value="-1">None</option>'+opts;
 const low=h.map(x=>x.toLowerCase());let di=low.findIndex(x=>/date|time|start|period/.test(x)),vi=low.findIndex(x=>/kwh|consum|usage|import|energy|reading/.test(x)&&!/cost|price|rate/.test(x));
-$('cd').value=Math.max(di,0);$('cv').value=vi>=0?vi:Math.min(1,h.length-1);$('map').hidden=false;build()};rd.readAsText(fl)};
+di=Math.max(di,0);const r1=ROWS[1]||[],hm=i=>i!=di&&/^\s*\d{1,2}:\d{2}/.test(r1[i]||'');let ti=-1;
+if(!/\d:\d{2}/.test(r1[di]||'')){ti=h.findIndex((x,i)=>hm(i)&&/start|from|begin|time/.test(low[i]));if(ti<0)ti=h.findIndex((x,i)=>hm(i))}
+$('cd').value=di;$('ct').value=ti;$('cv').value=vi>=0?vi:Math.min(1,h.length-1);$('map').hidden=false;build()};rd.readAsText(fl)};
 ['hdr','cd','ct','cv','cu'].forEach(i=>$(i).addEventListener('change',()=>ROWS&&build()));
 function build(){const st=$('status');st.className='status';const data=ROWS.slice($('hdr').checked?1:0),di=+$('cd').value,ti=+$('ct').value,vi=+$('cv').value,k=$('cu').value=='Wh'?.001:1,pts=[];
 for(const r of data){const d=pd(ti>=0?r[di]+' '+r[ti]:r[di]),v=parseFloat((r[vi]||'').replace(/[^0-9.eE-]/g,''));if(d&&isFinite(v))pts.push([d,v*k])}
 if(pts.length<10){P=null;st.className='status warn';st.textContent='Could not read enough rows. Check the date and usage columns.';return run()}
 pts.sort((a,b)=>a[0]-b[0]);const df=[];for(let i=1;i<Math.min(pts.length,2000);i++)df.push((pts[i][0]-pts[i-1][0])/6e4);df.sort((a,b)=>a-b);
-const step=df[df.length>>1]||30,daily=step>=1380,sum=[...Array(12)].map(()=>Array(24).fill(0)),days=[...Array(12)].map(()=>new Set());
+const same=df.length&&df[df.length>>1]===0,step=df[df.length>>1]||30,daily=step>=1380,sum=[...Array(12)].map(()=>Array(24).fill(0)),days=[...Array(12)].map(()=>new Set());
 for(const[d,v]of pts){const m=d.getMonth(),dk=d.getFullYear()*10000+m*100+d.getDate();days[m].add(dk);
 if(daily)for(let h=0;h<24;h++)sum[m][h]+=v*SH[h];else sum[m][d.getHours()]+=v}
 const have=[...Array(12).keys()].filter(m=>days[m].size>=3);
 P=fill(m=>sum[m].map(x=>x/days[m].size),have);
 const tot=P.reduce((a,p,m)=>a+p.reduce((x,y)=>x+y,0)*DIM[m],0);
-st.innerHTML=`${pts.length.toLocaleString()} readings (${daily?'daily':Math.round(step)+'-minute'} data), ${have.length} of 12 months. Annual use: ${Math.round(tot).toLocaleString()} kWh.`+(have.length<12?` <span class="warn">Less than a year of data: missing months are scaled from the months you have using a typical UK seasonal pattern.</span>`:'');run()}
+st.innerHTML=`${pts.length.toLocaleString()} readings (${daily?'daily':Math.round(step)+'-minute'} data), ${have.length} of 12 months. Annual use: ${Math.round(tot).toLocaleString()} kWh.`+(same?` <span class="warn">Many readings share the same timestamp, so the time of day is missing. If your file has a separate time column, choose it above.</span>`:'')+(have.length<12?` <span class="warn">Less than a year of data: missing months are scaled from the months you have using a typical UK seasonal pattern.</span>`:'');run()}
 function fill(get,have){const base=Array(24).fill(0);have.forEach(m=>{const p=get(m);for(let h=0;h<24;h++)base[h]+=p[h]/IDX[m]/have.length});
 return[...Array(12).keys()].map(m=>have.includes(m)?get(m):base.map(x=>x*IDX[m]))}
 $('typ').onclick=()=>{const a=N('ann'),mi=IDX.reduce((s,x,i)=>s+x*DIM[i],0)/365;P=[...Array(12).keys()].map(m=>SH.map(s=>s*a/365*IDX[m]/mi));
