@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Solar payback calculator (UK)</title>
 <style>
-:root{--bg:#eef2f4;--card:#fbfcfc;--ink:#14232b;--mute:#5b6b73;--line:#cfd9de;--sun:#d98a00;--fin:#0f7c8a;--bad:#b3261e}
-@media(prefers-color-scheme:dark){:root{--bg:#10191e;--card:#17232a;--ink:#e6eef1;--mute:#93a5ad;--line:#2b3b44;--sun:#f0b030;--fin:#4fc3d1;--bad:#ff8a80}}
+:root{--bg:#eef2f4;--card:#fbfcfc;--ink:#14232b;--mute:#5b6b73;--line:#cfd9de;--sun:#d98a00;--fin:#0f7c8a;--bad:#b3261e;--bat:#7a4fb0}
+@media(prefers-color-scheme:dark){:root{--bg:#10191e;--card:#17232a;--ink:#e6eef1;--mute:#93a5ad;--line:#2b3b44;--sun:#f0b030;--fin:#4fc3d1;--bad:#ff8a80;--bat:#c4a3f0}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
 h1,h2{font-family:"Iowan Old Style",Palatino,"Palatino Linotype",Georgia,serif;font-weight:600;margin:0}
@@ -32,6 +32,9 @@ th:first-child,td:first-child{text-align:left}th{color:var(--mute);font-weight:5
 
 section{min-width:0}
 canvas{width:100%;height:290px;display:block}
+.days{display:grid;gap:14px}@media(min-width:760px){.days{grid-template-columns:1fr 1fr}}.days figure{margin:0}.days figcaption{font-weight:600;margin-bottom:4px}.days canvas{height:250px}
+.dh{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;margin-bottom:6px}.dh select{width:auto;margin:0}
+.lg{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:.82rem;color:var(--mute);margin:0 0 10px}.lg i{display:inline-block;width:14px;height:10px;margin-right:6px;vertical-align:-1px;border-radius:2px}
 .sum{color:var(--mute);margin:0 0 10px}.notes{font-size:.82rem;color:var(--mute);padding-left:18px}
 </style>
 </head>
@@ -73,6 +76,10 @@ canvas{width:100%;height:290px;display:block}
 <table><thead><tr><th>System</th><th>Upfront</th><th>Year-1 saving</th><th>Solar used on site</th><th>Self-sufficient</th><th>Payback (cash)</th><th>Payback (finance)</th><th>NPV (cash)</th><th>IRR (cash)</th><th>25-yr gain (cash)</th></tr></thead><tbody id="tb"></tbody></table>
 <p class="status" id="hint" hidden>Tick the systems to show on the chart.</p></div>
 <div class="res"><h2 id="ct2" style="font-size:1.15rem;margin-bottom:8px">Cumulative cash position</h2><canvas id="cv2"></canvas></div>
+<div class="res"><div class="dh"><h2 style="font-size:1.15rem">Typical day</h2><select id="dsys" hidden aria-label="System to show"></select></div>
+<p class="sum">Average power each hour (kW) on a typical July and December day, using the battery plan the calculator chose.</p>
+<div class="lg"><span><i style="background:var(--ink);height:3px;vertical-align:3px"></i>Your usage</span><span><i style="background:var(--sun);opacity:.6"></i>Solar</span><span><i style="background:var(--mute);opacity:.45"></i>Grid import</span><span><i style="background:var(--fin)"></i>Export (below zero)</span><span><i style="background:var(--bat);opacity:.6"></i>Battery charge level</span><span><i style="background:var(--line)"></i>Off-peak hours</span></div>
+<div class="days"><figure><figcaption>July</figcaption><canvas id="dc0"></canvas></figure><figure><figcaption>December</figcaption><canvas id="dc1"></canvas></figure></div></div>
 <div class="res"><ul class="notes">
 <li>This is an estimate, not a quote or financial advice. Generation uses typical UK yields adjusted for tilt, orientation and shading; use an installer's survey for real figures.</li>
 <li>Each month is modelled as one typical day, hour by hour. Standing charges, VAT, battery replacement and maintenance are not modelled.</li>
@@ -144,7 +151,7 @@ const inWin=(h,s,e)=>s==e?false:s<e?h>=s&&h<e:h>=s||h<e,isPx=h=>N('pxr')>0&&inWi
 function sim(cap){const rte=N('rte')/100,mp=N('mp'),gc=$('gc').checked,xl=Math.max(0,N('xl')),pk=N('pk'),of=N('of'),seg=N('seg'),pxr=N('pxr');
 const ip=[...Array(24).keys()].map(h=>isOff(h)?of:pk),ep=[...Array(24).keys()].map(h=>isPx(h)?pxr:seg);
 const K=cap>0?Math.min(72,Math.max(1,Math.ceil(cap/.25))):0,q=K?cap/K:0,kc=K?Math.floor(mp*rte/q+1e-9):0,kd=K?Math.floor(mp/q+1e-9):0;
-const R={pk:0,of:0,ex:0,gen:0,dem:0,cost:0,rev:0,bx:0,cut:0,sx:0,hg:0,chg:0,dis:0};
+const R={hr:[],pk:0,of:0,ex:0,gen:0,dem:0,cost:0,rev:0,bx:0,cut:0,sx:0,hg:0,chg:0,dis:0};
 const bse=$('bse').checked,step=(d,g,h,dl)=>{let fl=d-g;if(dl>0)fl+=dl*q/rte;else fl+=dl*q;
 if(fl>=0)return{c:fl*ip[h],imp:fl,exp:0};const e=Math.min(-fl,xl,bse||isPx(h)?Infinity:Math.max(0,g-d));return{c:-e*ep[h],imp:0,exp:e}};
 for(let m=0;m<12;m++){const D=P[m],Gm=G[m],S=K+1;
@@ -155,7 +162,7 @@ for(let k=0;k<S;k++){let best=Infinity,bd=0;for(let dl=-Math.min(kd,k);dl<=Math.
 V=nv;np[h]=pa}const v0=V[0];V=V.map(v=>v-v0);
 if(pol&&np.every((a,h)=>a.every((x,k)=>x==pol[h][k]))){pol=np;break}pol=np}
 let k=0;for(let day=0;day<30;day++){const k0=k;for(let h=0;h<24;h++)k+=pol[h][k];if(k==k0)break}
-const f=DIM[m];for(let h=0;h<24;h++){const dl=pol[h][k],r=step(D[h],Gm[h],h,dl);
+const f=DIM[m],hr=R.hr[m]=[];for(let h=0;h<24;h++){const dl=pol[h][k],r=step(D[h],Gm[h],h,dl);hr.push({d:D[h],g:Gm[h],imp:r.imp,exp:r.exp,s0:k*q,s1:(k+dl)*q});
 {const d=D[h],g=Gm[h],sur=Math.max(0,g-d),need=Math.max(0,d-g),ch=dl>0?dl*q/rte:0,dis=dl<0?-dl*q:0,
 toHouse=Math.min(dis,need),solEx=Math.min(r.exp,Math.max(0,sur-Math.min(ch,sur))),cut=Math.max(0,sur-Math.min(ch,sur)-xl);
 R[isOff(h)?'of':'pk']+=r.imp*f;R.ex+=r.exp*f;R.cost+=r.imp*ip[h]*f/100;R.rev+=r.exp*ep[h]*f/100;R.bx+=(r.exp-solEx)*f;R.sx+=solEx*f;R.cut+=cut*f;
@@ -168,7 +175,7 @@ function payback(cf){let c=cf[0];if(c>=0)return 0;for(let t=1;t<cf.length;t++){c
 const cum=cf=>cf.map((_,i)=>cf.slice(0,i+1).reduce((a,b)=>a+b,0));
 const gbp=v=>(v<0?'−':'')+'£'+Math.abs(Math.round(v)).toLocaleString('en-GB');
 const yrs=v=>v==null?'>25 yrs':v.toFixed(1)+' yrs';
-function run(){if(!P){$('tb').innerHTML='<tr><td colspan="10" style="text-align:left;color:var(--mute)">Upload a CSV or choose a typical home to see results.</td></tr>';draw(null);return}
+function run(){if(!P){$('tb').innerHTML='<tr><td colspan="10" style="text-align:left;color:var(--mute)">Upload a CSV or choose a typical home to see results.</td></tr>';draw(null);drawDay();return}
 const pk=N('pk'),of=N('of'),seg=N('seg'),g=N('g')/100,deg=N('deg')/100,disc=N('disc')/100,iy=N('iy');
 let base=0,dem=0;P.forEach((p,m)=>p.forEach((v,h)=>{base+=v*DIM[m]*(isOff(h)?of:pk)/100;dem+=v*DIM[m]}));
 const SYS=[{name:'Your system',kwp:N('kwp'),sz:Math.max(0,N('bsz')),cost:N('tot')}];
@@ -177,14 +184,41 @@ const dep=N('dep')/100,term=N('term'),apr=N('apr')/1200,n=term*12;
 ROWS_R=SYS.map(({name,kwp,sz,cost},i)=>{G=genProfile(kwp);const s=sim(sz),si=base-s.cost,er=s.rev;
 const cf=[-cost];for(let t=1;t<=25;t++){const d=Math.pow(1-deg,t-1);let v=si*d*Math.pow(1+g,t-1)+er*d;if(t==iy)v-=N('invc');cf.push(v)}
 const loan=cost*(1-dep),pm=loan?(apr?loan*apr/(1-Math.pow(1+apr,-n)):loan/n):0,cfF=cf.slice();cfF[0]=-cost*dep;for(let t=1;t<=Math.min(term,25);t++)cfF[t]-=pm*12;
-return{i,name,kwp,sz,cost,s1:si+er,su:s.su,ss:s.ss,cf,cfF,pb:payback(cf),pf:payback(cfF),npv:npv(cf,disc),irr:irr(cf),gain:cf.reduce((a,b)=>a+b,0),gen:s.gen,bx:s.bx,cut:s.cut,fint:pm*12*term-loan}});
+return{i,name,kwp,sz,cost,s1:si+er,su:s.su,ss:s.ss,cf,cfF,pb:payback(cf),pf:payback(cfF),npv:npv(cf,disc),irr:irr(cf),gain:cf.reduce((a,b)=>a+b,0),gen:s.gen,hr:s.hr,bx:s.bx,cut:s.cut,fint:pm*12*term-loan}});
 $('sum').textContent=`Annual use ${Math.round(dem).toLocaleString()} kWh. Estimated generation ${Math.round(ROWS_R[0].gen).toLocaleString()} kWh/year (${Math.round(ROWS_R[0].gen/Math.max(N('kwp'),.01))} kWh per kWp).`+(ROWS_R[0].bx>1?` Battery sells ${Math.round(ROWS_R[0].bx).toLocaleString()} kWh/year to the grid.`:'')+(ROWS_R[0].cut>.01*ROWS_R[0].gen?` ⚠ ${Math.round(ROWS_R[0].cut).toLocaleString()} kWh/year of solar is lost to the export limit.`:'');
 $('tb').innerHTML=ROWS_R.map((r,i)=>`<tr><td>${ROWS_R.length>1?`<label class="chk" style="margin:0"><input type="checkbox" data-c="${i}" ${CH[i]?'checked':''}>`:''}${r.name}: ${r.kwp} kWp, ${r.sz?r.sz+' kWh battery':'no battery'}${ROWS_R.length>1?'</label>':''}</td><td>${gbp(r.cost)}</td><td>${gbp(r.s1)}</td><td>${Math.round(r.su*100)}%</td><td>${Math.round(r.ss*100)}%</td><td>${yrs(r.pb)}</td><td>${yrs(r.pf)}</td><td>${gbp(r.npv)}</td><td>${r.irr==null?'–':(r.irr*100).toFixed(1)+'%'}</td><td>${gbp(r.gain)}</td></tr>`).join('');
 $('hint').hidden=ROWS_R.length<2;
-draw(charted())}
+draw(charted());drawDay()}
 const charted=()=>ROWS_R.filter(r=>ROWS_R.length<2||CH[r.i]);
 let ROWS_R=[];
 $('tb').onchange=e=>{const c=e.target.dataset.c;if(c!=null){CH[c]=e.target.checked;draw(charted())}};
+
+/* ---------- typical day ---------- */
+const DAYM=[[6,'July'],[11,'December']];let DSEL=0;
+function drawDay(){const rs=ROWS_R,sel=$('dsys');sel.hidden=!(P&&rs.length>1);
+if(P&&rs.length>1){const o=rs.map((r,i)=>`<option value="${i}">${r.name}</option>`).join('');if(sel.innerHTML!=o)sel.innerHTML=o;if(DSEL>=rs.length)DSEL=0;sel.value=DSEL}else DSEL=0;
+const r=P?rs[DSEL]:null,cs=getComputedStyle(document.documentElement),col=n=>cs.getPropertyValue(n).trim();
+let hi=.5,lo=0;if(r)for(const[m]of DAYM)for(const v of r.hr[m]){hi=Math.max(hi,v.d,v.g,v.imp);lo=Math.min(lo,-v.exp)}
+const rough=(hi-lo)/5,mag=Math.pow(10,Math.floor(Math.log10(rough))),stp=[1,2,2.5,5,10].map(n=>n*mag).find(n=>n>=rough);hi=Math.ceil(hi/stp-1e-9)*stp;lo=Math.floor(lo/stp+1e-9)*stp;
+DAYM.forEach(([m],pi)=>{const c=$('dc'+pi),x=c.getContext('2d'),dp=devicePixelRatio||1,W=c.clientWidth,H=c.clientHeight;c.width=W*dp;c.height=H*dp;x.setTransform(dp,0,0,dp,0,0);x.clearRect(0,0,W,H);x.font='12px system-ui';
+if(!r){x.fillStyle=col('--mute');x.fillText('Results will appear here.',10,20);return}
+const hr=r.hr[m],L=54,R=8,T=8,B=20,BH=28,yb=H-B-BH,mb=yb-14,X=h=>L+(W-L-R)*h/24,Y=v=>T+(mb-T)*(hi-v)/(hi-lo),sw=(W-L-R)/24;
+x.fillStyle=col('--line');x.globalAlpha=.45;for(let h=0;h<24;h++)if(isOff(h))x.fillRect(X(h),T,sw,yb+BH-T);x.globalAlpha=1;
+x.strokeStyle=col('--line');x.lineWidth=1;x.fillStyle=col('--mute');x.textAlign='right';
+for(let v=lo;v<=hi+1e-9;v+=stp){x.beginPath();x.moveTo(L,Y(v));x.lineTo(W-R,Y(v));x.stroke();x.fillText((Math.abs(v)<1e-9?0:+v.toFixed(2))+(v==hi?' kW':''),L-5,Y(v)+4)}
+x.textAlign='center';for(let h=0;h<=24;h+=3)x.fillText(String(h%24).padStart(2,'0'),X(h),H-5);
+hr.forEach((v,h)=>{const bx=X(h)+sw*.2,bw=sw*.6;if(v.imp>0){x.fillStyle=col('--mute');x.globalAlpha=.4;x.fillRect(bx,Y(v.imp),bw,Y(0)-Y(v.imp))}
+if(v.exp>0){x.fillStyle=col('--fin');x.globalAlpha=.75;x.fillRect(bx,Y(0),bw,Y(-v.exp)-Y(0))}x.globalAlpha=1});
+const pts=a=>a.map((v,h)=>[X(h+.5),Y(v)]),path=p=>{x.beginPath();p.forEach(([a,b],i)=>i?x.lineTo(a,b):x.moveTo(a,b))};
+const gp=pts(hr.map(v=>v.g));x.fillStyle=col('--sun');x.globalAlpha=.22;path(gp);x.lineTo(gp[23][0],Y(0));x.lineTo(gp[0][0],Y(0));x.fill();x.globalAlpha=1;
+x.strokeStyle=col('--sun');x.lineWidth=2;path(gp);x.stroke();
+x.strokeStyle=col('--ink');x.lineWidth=1.5;x.beginPath();x.moveTo(L,Y(0));x.lineTo(W-R,Y(0));x.stroke();
+x.lineWidth=2;path(pts(hr.map(v=>v.d)));x.stroke();
+x.strokeStyle=col('--line');x.lineWidth=1;x.strokeRect(L+.5,yb+.5,W-L-R-1,BH-1);x.textAlign='right';x.fillStyle=col('--mute');x.fillText('Battery',L-5,yb+BH/2+4);
+if(r.sz>0){const bp=[[X(0),yb+BH*(1-hr[0].s0/r.sz)]].concat(hr.map((v,h)=>[X(h+1),yb+BH*(1-v.s1/r.sz)]));
+x.fillStyle=col('--bat');x.globalAlpha=.3;path(bp);x.lineTo(X(24),yb+BH);x.lineTo(X(0),yb+BH);x.fill();x.globalAlpha=1;x.strokeStyle=col('--bat');x.lineWidth=2;path(bp);x.stroke()}
+else{x.textAlign='left';x.fillText('No battery',L+8,yb+BH/2+4)}})}
+$('dsys').onchange=()=>{DSEL=+$('dsys').value;drawDay()};
 
 /* ---------- chart ---------- */
 function draw(rs){const c=$('cv2'),x=c.getContext('2d'),dp=devicePixelRatio||1,W=c.clientWidth,H=c.clientHeight;c.width=W*dp;c.height=H*dp;x.setTransform(dp,0,0,dp,0,0);x.clearRect(0,0,W,H);
@@ -202,7 +236,7 @@ x.textAlign='left';LG.forEach(([t,cl],k)=>{x.fillStyle=cl;x.fillText(t,L+8+LP[k]
 document.getElementById('f').addEventListener('input',e=>{if(e.target.id=='file')return;clearTimeout(window._t);window._t=setTimeout(run,120)});
 $('cmp').onchange=()=>{$('cmpf').hidden=!$('cmp').checked;run()};
 $('scn').onchange=()=>{const s=SCN[$('scn').value];for(const k in s)$(k).value=s[k];run()};
-addEventListener('resize',()=>P&&draw(charted()));
+addEventListener('resize',()=>{if(P){draw(charted());drawDay()}});
 $('typ').click();
 </script>
 </body>
