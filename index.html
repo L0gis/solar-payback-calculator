@@ -32,6 +32,11 @@ th:first-child,td:first-child{text-align:left}th{color:var(--mute);font-weight:5
 
 section{min-width:0}
 canvas{width:100%;height:290px;display:block}
+.hb{background:none;border:0;color:var(--mute);padding:0 4px;margin:0;font-size:.95em;line-height:1;cursor:pointer;vertical-align:baseline}.hb:hover{color:var(--ink)}
+.help{display:block;flex-basis:100%;font-size:.8rem;line-height:1.4;color:var(--mute);background:var(--bg);border-left:3px solid var(--line);padding:6px 8px;margin-top:5px}.help[hidden]{display:none}
+label.chk{flex-wrap:wrap}
+canvas{touch-action:pan-y;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+
 .days{display:grid;gap:14px}@media(min-width:760px){.days{grid-template-columns:1fr 1fr}}.days figure{margin:0}.days figcaption{font-weight:600;margin-bottom:4px}.days canvas{height:250px}
 .dh{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;margin-bottom:6px}.dh select{width:auto;margin:0}
 .lg{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:.82rem;color:var(--mute);margin:0 0 10px}.lg i{display:inline-block;width:14px;height:10px;margin-right:6px;vertical-align:-1px;border-radius:2px}
@@ -78,9 +83,9 @@ canvas{width:100%;height:290px;display:block}
 <div class="res"><p class="sum" id="sum"></p>
 <table><thead><tr><th>System</th><th>Upfront</th><th>Year-1 saving</th><th>Solar used on site</th><th>Self-sufficient</th><th>Payback (cash)</th><th>Payback (finance)</th><th>NPV (cash)</th><th>IRR (cash)</th><th id="gh">25-yr gain (cash)</th></tr></thead><tbody id="tb"></tbody></table>
 <p class="status" id="hint" hidden>Tick the systems to show on the chart.</p></div>
-<div class="res"><h2 id="ct2" style="font-size:1.15rem;margin-bottom:8px">Cumulative cash position</h2><canvas id="cv2"></canvas></div>
+<div class="res"><h2 id="ct2" style="font-size:1.15rem;margin-bottom:8px">Cumulative cash position</h2><canvas id="cv2"></canvas><p class="status">Hover, or press and hold, on the chart to read exact values.</p></div>
 <div class="res"><div class="dh"><h2 style="font-size:1.15rem">Typical day</h2><select id="dsys" hidden aria-label="System to show"></select></div>
-<p class="sum">Average power each hour (kW) on a typical July and December day, using the battery plan the calculator chose.</p>
+<p class="sum">Average power each hour (kW) on a typical July and December day, using the battery plan the calculator chose. Hover, or press and hold, on a chart to read exact values.</p>
 <div class="lg"><span><i style="background:var(--ink);height:3px;vertical-align:3px"></i>Your usage</span><span><i style="background:var(--sun);opacity:.6"></i>Solar</span><span><i style="background:var(--mute);opacity:.45"></i>Grid import</span><span><i style="background:var(--fin)"></i>Export (below zero)</span><span><i style="background:var(--bat);opacity:.6"></i>Battery charge level</span><span><i style="background:var(--line)"></i>Off-peak hours</span></div>
 <div class="days"><figure><figcaption>July</figcaption><canvas id="dc0"></canvas></figure><figure><figcaption>December</figcaption><canvas id="dc1"></canvas></figure></div></div>
 <div class="res"><ul class="notes">
@@ -108,6 +113,15 @@ cmp:[['ctot','Total system cost (£)',6400,50],['ckwp','Solar size (kWp)',4,.1],
 fin:[['dep','Deposit (%)',30,5],['apr','Loan APR (%)',0,.1],['term','Loan term (years)',10,1]]};
 const SCN={c:{g:2,deg:.8,disc:6,yf:92,iy:12,blb:'w'},m:{g:4,deg:.5,disc:4,yf:100,iy:15,blb:'h'},o:{g:6,deg:.4,disc:3,yf:105,iy:18,blb:'r'}};
 document.querySelectorAll('[data-f]').forEach(el=>{el.innerHTML=FIELDS[el.dataset.f].map(([id,l,v,s,t])=>`<label>${l}<input id="${id}" type="${t||'number'}" value="${v}" ${s?`step="${s}"`:''}></label>`).join('')});
+/* ---------- help ---------- */
+const HELP={"file": "A CSV export of your electricity use from your supplier or smart-meter app. Half-hourly or hourly data gives the most accurate results; daily totals also work. The file never leaves your browser.", "hdr": "Tick if the first row holds column names rather than readings.", "cd": "The column holding the date (or date and time) of each reading.", "ct": "If the time of each reading is in its own column (e.g. 'start'), choose it here. Without it, every reading is treated as midnight.", "cv": "The column holding how much electricity was used in each period.", "cu": "Whether the usage column is in kWh or Wh (1,000 Wh = 1 kWh).", "ann": "No CSV? Enter your yearly electricity use (from your bill or annual statement) and press 'Use typical home' to model a typical UK usage pattern.", "kwp": "The panels' total peak power in kilowatts, from your quote. For example, 16 panels × 430 W = 6.9 kWp.", "tilt": "Roof pitch in degrees from horizontal. Most UK roofs are 30–45°; about 35° is ideal.", "az": "Which way the panels face: 0 = due south, −90 = east, +90 = west. East- or west-facing roofs make roughly 15% less than south.", "shade": "Share of generation lost to shade from trees, chimneys or nearby buildings. Your installer's survey should estimate this.", "tot": "The full installed price of the quoted system: panels, inverter, batteries, scaffolding, fitting and VAT.", "invc": "What a replacement inverter would cost when the original wears out, typically after 10–15 years.", "reg": "Where you live sets how much sun the panels get. Southern England gets about 15% more than Scotland.", "pk": "What you pay per kWh at normal (peak) times, from your bill.", "of": "What you pay per kWh in your cheap overnight window. If your tariff has no cheap rate, set this the same as the peak rate.", "os": "Hour the cheap rate starts, 0–23. For example, 23 for 11 pm.", "oe": "Hour the cheap rate ends, 0–23. For example, 6 for 6 am.", "seg": "What you're paid per kWh exported to the grid, under the Smart Export Guarantee (SEG) or your export tariff.", "xl": "The most power your home may send to the grid at once, in kW. Without DNO approval UK homes are usually limited to 3.68 kW; with G99 approval it can be higher. Solar above the limit is lost.", "pxr": "Some export tariffs pay more at peak times, often 4–7 pm. Enter that higher rate, or 0 if your tariff doesn't have one.", "pxs": "Hour the higher export rate starts, 0–23. For example, 16 for 4 pm.", "pxe": "Hour the higher export rate ends, 0–23. For example, 19 for 7 pm.", "bmod": "Usable capacity of one battery module in kWh, from its spec sheet.", "bqty": "How many battery modules. Total capacity = module size × number of modules. 0 means no battery.", "bcost": "Price of one battery module. Used to value battery wear and the cost of a replacement. Your total system cost should already include the batteries.", "rte": "How much of the energy put into the battery comes back out. 90% means 10 kWh in gives 9 kWh out.", "inv": "The inverter's rating in kW. The battery can't charge or discharge faster than this.", "crate": "How fast the battery may charge or discharge relative to its size: 0.5C on 18 kWh is 9 kW. A lower C-rate is gentler on the cells. The limit used is the lower of this and the inverter size.", "bwm": "Total energy one module is warranted to discharge over its life, in MWh, from the warranty document.", "bage": "How many years the battery warranty lasts.", "beol": "Capacity the warranty guarantees at the end of the warranty, often 60–70%. The model fades capacity to this level over the battery's modelled life.", "brat": "The cells' rated cycle life from the manufacturer's specifications. Often higher than the warranty implies.", "bcal": "How many years you'd expect the cells to last from age alone, if you trust the rated cycles rather than the warranty.", "blb": "Which battery life the model uses for wear and end of life: the warranty (cautious), the cells' rated cycles and calendar life (optimistic), or halfway between.", "brep": "Tick to buy new modules, at the module price, when the battery reaches end of life. Untick to keep using the worn battery.", "gc": "Let the battery fill up from the grid, normally in the cheap overnight window, to use or sell later.", "bse": "Let the battery sell stored energy at the SEG rate at any time, not only in the peak export window. Check that your export tariff pays for battery exports.", "cmp": "Add a second system to compare side by side, such as another quote or fewer battery modules.", "ctot": "The full installed price of the comparison system.", "ckwp": "Panel size of the comparison system, in kWp.", "cqty": "Number of battery modules in the comparison system, of the same type as above. 0 means no battery.", "scn": "Sets the long-term assumptions below, and which battery life to model, to cautious, central or optimistic values. You can still change each one.", "g": "How much electricity prices rise each year. Higher inflation makes savings grow faster.", "deg": "How much panel output falls each year as they age, typically 0.4–0.8%.", "disc": "The yearly return you could get from the money elsewhere, such as savings or overpaying a mortgage. Only used for NPV, which counts future savings at less than today's money.", "yf": "Scale generation up or down from the typical estimate, for example to match your installer's generation forecast.", "iy": "The year the inverter is replaced, at the inverter replacement cost.", "yrs": "How many years to model. Panels typically last 25–30 years.", "dep": "How much of the system cost you pay upfront when financing. The rest is borrowed.", "apr": "The loan's yearly interest rate.", "term": "How many years the loan runs."};
+for(const[id,t]of Object.entries(HELP)){const el=$(id),lab=el&&el.closest('label');if(!lab)continue;
+const tn=[...lab.childNodes].find(n=>n.nodeType==3&&n.textContent.trim()),b=document.createElement('button'),hp=document.createElement('span');
+b.type='button';b.className='hb';b.textContent='ⓘ';b.title=t;b.setAttribute('aria-label','What is this?');b.setAttribute('aria-expanded','false');
+hp.className='help';hp.hidden=true;hp.textContent=t;
+if(tn&&lab.classList.contains('chk')){const sp=document.createElement('span');sp.style.flex='1';tn.replaceWith(sp);sp.append(tn,b)}else tn?tn.after(b):lab.prepend(b);lab.append(hp);
+b.onclick=e=>{e.preventDefault();hp.hidden=!hp.hidden;b.setAttribute('aria-expanded',String(!hp.hidden))}}
+document.querySelectorAll('thead th').forEach((th,i)=>{th.title=["Which system, its solar size and battery.", "The installed price you entered.", "Bill savings plus export income in the first year.", "Share of the solar generated that your home or battery uses rather than exporting.", "Share of your electricity use met by solar and the battery rather than bought live from the grid.", "Years until the savings add up to the price, paying cash.", "Years until savings minus loan payments add up to the deposit.", "Net present value: all future savings in today's money (shrunk by the discount rate), minus the price. Above £0 means it beats leaving the money earning the discount rate.", "Internal rate of return: the yearly return the system earns on its price, like an interest rate. Compare it with what your savings or mortgage would earn.", "Total savings minus the price over the analysis period, without discounting."][i]||''});
 let P=null,ROWS=null,CH=[true,true],G=null;
 
 /* ---------- CSV ---------- */
@@ -224,6 +238,18 @@ const charted=()=>ROWS_R.filter(r=>ROWS_R.length<2||CH[r.i]);
 let ROWS_R=[];
 $('tb').onchange=e=>{const c=e.target.dataset.c;if(c!=null){CH[c]=e.target.checked;draw(charted())}};
 
+/* ---------- chart read-outs: hover with a mouse, press and hold on touch ---------- */
+let HV={c:null,d:null};
+function tip(x,W,H,ax,top,lines,col){x.font='12px system-ui';const w=Math.max(...lines.map(([t])=>x.measureText(t).width))+14,h=lines.length*16+8;
+let bx=ax+12;if(bx+w>W-2)bx=ax-12-w;if(bx<2)bx=2;const by=Math.max(2,Math.min(top,H-h-2));
+x.fillStyle=col('--card');x.strokeStyle=col('--line');x.lineWidth=1;x.globalAlpha=.96;x.fillRect(bx,by,w,h);x.globalAlpha=1;x.strokeRect(bx+.5,by+.5,w-1,h-1);
+x.textAlign='left';lines.forEach(([t,cl,b],i)=>{x.font=(b?'600 ':'')+'12px system-ui';x.fillStyle=cl||col('--ink');x.fillText(t,bx+7,by+17+i*16)});x.font='12px system-ui'}
+function scrub(c,set){let tm=null,act=false,sx=0,sy=0;const pos=e=>e.clientX-c.getBoundingClientRect().left,end=()=>{clearTimeout(tm);tm=null;act=false;set(null)};
+c.addEventListener('pointerdown',e=>{if(e.pointerType=='mouse'){set(pos(e));return}sx=e.clientX;sy=e.clientY;const px=pos(e);clearTimeout(tm);tm=setTimeout(()=>{act=true;set(px)},250)});
+c.addEventListener('pointermove',e=>{if(e.pointerType=='mouse'||act)set(pos(e));else if(tm&&Math.hypot(e.clientX-sx,e.clientY-sy)>8){clearTimeout(tm);tm=null}});
+c.addEventListener('pointerup',e=>{if(e.pointerType!='mouse')end()});c.addEventListener('pointercancel',end);
+c.addEventListener('pointerleave',e=>{if(e.pointerType=='mouse')end()});c.addEventListener('contextmenu',e=>e.preventDefault())}
+
 /* ---------- typical day ---------- */
 const DAYM=[[6,'July'],[11,'December']];let DSEL=0;
 function drawDay(){const rs=ROWS_R,sel=$('dsys');sel.hidden=!(P&&rs.length>1);
@@ -233,7 +259,7 @@ let hi=.5,lo=0;if(r)for(const[m]of DAYM)for(const v of r.hr[m]){hi=Math.max(hi,v
 const rough=(hi-lo)/5,mag=Math.pow(10,Math.floor(Math.log10(rough))),stp=[1,2,2.5,5,10].map(n=>n*mag).find(n=>n>=rough);hi=Math.ceil(hi/stp-1e-9)*stp;lo=Math.floor(lo/stp+1e-9)*stp;
 DAYM.forEach(([m],pi)=>{const c=$('dc'+pi),x=c.getContext('2d'),dp=devicePixelRatio||1,W=c.clientWidth,H=c.clientHeight;c.width=W*dp;c.height=H*dp;x.setTransform(dp,0,0,dp,0,0);x.clearRect(0,0,W,H);x.font='12px system-ui';
 if(!r){x.fillStyle=col('--mute');x.fillText('Results will appear here.',10,20);return}
-const hr=r.hr[m],L=54,R=8,T=8,B=20,BH=28,yb=H-B-BH,mb=yb-14,X=h=>L+(W-L-R)*h/24,Y=v=>T+(mb-T)*(hi-v)/(hi-lo),sw=(W-L-R)/24;
+const hr=r.hr[m],L=54,R=8,T=8,B=20,BH=28,yb=H-B-BH,mb=yb-14,X=h=>L+(W-L-R)*h/24,Y=v=>T+(mb-T)*(hi-v)/(hi-lo),sw=(W-L-R)/24;c._h=px=>Math.max(0,Math.min(23,Math.floor((px-L)/sw)));
 x.fillStyle=col('--line');x.globalAlpha=.45;for(let h=0;h<24;h++)if(isOff(h))x.fillRect(X(h),T,sw,yb+BH-T);x.globalAlpha=1;
 x.strokeStyle=col('--line');x.lineWidth=1;x.fillStyle=col('--mute');x.textAlign='right';
 for(let v=lo;v<=hi+1e-9;v+=stp){x.beginPath();x.moveTo(L,Y(v));x.lineTo(W-R,Y(v));x.stroke();x.fillText((Math.abs(v)<1e-9?0:+v.toFixed(2))+(v==hi?' kW':''),L-5,Y(v)+4)}
@@ -248,8 +274,14 @@ x.lineWidth=2;path(pts(hr.map(v=>v.d)));x.stroke();
 x.strokeStyle=col('--line');x.lineWidth=1;x.strokeRect(L+.5,yb+.5,W-L-R-1,BH-1);x.textAlign='right';x.fillStyle=col('--mute');x.fillText('Battery',L-5,yb+BH/2+4);
 if(r.sz>0){const bp=[[X(0),yb+BH*(1-hr[0].s0/r.sz)]].concat(hr.map((v,h)=>[X(h+1),yb+BH*(1-v.s1/r.sz)]));
 x.fillStyle=col('--bat');x.globalAlpha=.3;path(bp);x.lineTo(X(24),yb+BH);x.lineTo(X(0),yb+BH);x.fill();x.globalAlpha=1;x.strokeStyle=col('--bat');x.lineWidth=2;path(bp);x.stroke()}
-else{x.textAlign='left';x.fillText('No battery',L+8,yb+BH/2+4)}})}
+else{x.textAlign='left';x.fillText('No battery',L+8,yb+BH/2+4)}
+if(HV.d&&HV.d.pi==pi){const h=HV.d.h,v=hr[h],f=n=>n.toFixed(2)+' kW',hh=n=>String(n%24).padStart(2,'0')+':00';
+x.strokeStyle=col('--ink');x.lineWidth=1.5;x.strokeRect(X(h)+.5,T+.5,sw-1,yb+BH-T-1);
+const L2=[[`${hh(h)}–${hh(h+1)} (${isOff(h)?'off-peak':'peak'})`,null,1],['Usage '+f(v.d)],['Solar '+f(v.g),col('--sun')],['Grid import '+f(v.imp)],['Export '+f(v.exp),col('--fin')]];
+if(r.sz>0)L2.push([`Battery ${Math.round(v.s0/r.sz*100)}% → ${Math.round(v.s1/r.sz*100)}%`,col('--bat')]);tip(x,W,H,X(h+.5),T+4,L2,col)}})}
 $('dsys').onchange=()=>{DSEL=+$('dsys').value;drawDay()};
+scrub($('cv2'),px=>{HV.c=px==null||!$('cv2')._t?null:$('cv2')._t(px);draw(charted())});
+[0,1].forEach(pi=>scrub($('dc'+pi),px=>{HV.d=px==null||!$('dc'+pi)._h?null:{pi,h:$('dc'+pi)._h(px)};drawDay()}));
 
 /* ---------- chart ---------- */
 function draw(rs){const c=$('cv2'),x=c.getContext('2d'),dp=devicePixelRatio||1,W=c.clientWidth,H=c.clientHeight;c.width=W*dp;c.height=H*dp;x.setTransform(dp,0,0,dp,0,0);x.clearRect(0,0,W,H);
@@ -263,7 +295,11 @@ x.textAlign='center';for(let t=0;t<=NY;t+=NY>30?10:5)x.fillText(t,X(t),H-B+16);x
 x.strokeStyle=col('--ink');x.lineWidth=1.5;x.beginPath();x.moveTo(L,Y(0));x.lineTo(W-R,Y(0));x.stroke();
 const line=(arr,cl,dash)=>{x.strokeStyle=cl;x.lineWidth=2.5;x.setLineDash(dash);x.beginPath();arr.forEach((v,t)=>t?x.lineTo(X(t),Y(v)):x.moveTo(X(t),Y(v)));x.stroke();x.setLineDash([])};
 rs.forEach((r,k)=>{line(S[k][0],C[r.i],[]);line(S[k][1],C[r.i],[7,5])});
-x.textAlign='left';LG.forEach(([t,cl],k)=>{x.fillStyle=cl;x.fillText(t,L+8+LP[k][0],12+LP[k][1]*16)})}
+x.textAlign='left';LG.forEach(([t,cl],k)=>{x.fillStyle=cl;x.fillText(t,L+8+LP[k][0],12+LP[k][1]*16)});
+c._t=px=>Math.max(0,Math.min(NY,Math.round((px-L)/(W-L-R)*NY)));
+if(HV.c!=null){const t=Math.min(HV.c,NY);x.strokeStyle=col('--ink');x.lineWidth=1;x.setLineDash([3,3]);x.beginPath();x.moveTo(X(t),T);x.lineTo(X(t),H-B);x.stroke();x.setLineDash([]);
+const L2=[[t?'Year '+t:'Upfront (year 0)',null,1]];rs.forEach((r,k)=>{[0,1].forEach(j=>{x.fillStyle=C[r.i];x.beginPath();x.arc(X(t),Y(S[k][j][t]),3.5,0,7);x.fill()});
+L2.push([(rs.length>1?r.name+': ':'')+'cash '+gbp(S[k][0][t])+', finance '+gbp(S[k][1][t]),C[r.i]])});tip(x,W,H,X(t),T,L2,col)}}
 document.getElementById('f').addEventListener('input',e=>{if(e.target.id=='file')return;clearTimeout(window._t);window._t=setTimeout(run,120)});
 $('cmp').onchange=()=>{$('cmpf').hidden=!$('cmp').checked;run()};
 $('scn').onchange=()=>{const s=SCN[$('scn').value];for(const k in s)$(k).value=s[k];run()};
