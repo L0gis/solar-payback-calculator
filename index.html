@@ -61,10 +61,11 @@ canvas{width:100%;height:290px;display:block}
 <label>Region<select id="reg"><option value="1000">Southern England</option><option value="950" selected>Midlands / East</option><option value="900">Northern England / Wales</option><option value="850">Scotland / N. Ireland</option></select></label></fieldset>
 <fieldset><legend>Tariff</legend><div class="two" data-f="tariff"></div></fieldset>
 <fieldset><legend>Battery</legend><div data-f="batt"></div>
-<p class="status" id="mpn"></p>
+<label class="chk"><input type="checkbox" id="brep" checked>Replace the battery at end of life (at the battery cost)</label>
 <label class="chk"><input type="checkbox" id="gc">Allow the battery to charge from the grid</label>
 <label class="chk"><input type="checkbox" id="bse" checked>Let the battery export at the SEG rate (not only in the peak export window)</label>
-<p class="status">The calculator plans the battery hour by hour for the most value: spare solar is stored only when that beats exporting it, and stored power can be sold to the grid within the export limit: in the peak export window, and at the SEG rate at other times if ticked above. Check your export tariff allows battery export.</p></fieldset>
+<p class="status">The calculator plans the battery hour by hour for the most value: spare solar is stored only when that beats exporting it, and stored power can be sold to the grid within the export limit: in the peak export window, and at the SEG rate at other times if ticked above. Check your export tariff allows battery export.</p>
+<p class="status" id="mpn" style="color:var(--ink)"></p></fieldset>
 <fieldset><legend>Compare</legend><label class="chk"><input type="checkbox" id="cmp">Compare to another system</label>
 <div id="cmpf" hidden><div class="two" data-f="cmp"></div><p class="status">Roof, tariff, finance and long-term settings are shared by both systems.</p></div></fieldset>
 <fieldset><legend>Long-term assumptions</legend>
@@ -84,7 +85,8 @@ canvas{width:100%;height:290px;display:block}
 <div class="res"><ul class="notes">
 <li>This is an estimate, not a quote or financial advice. Generation uses typical UK yields adjusted for tilt, orientation and shading; use an installer's survey for real figures.</li>
 <li>Each month is modelled as one typical day, hour by hour. Standing charges, VAT and maintenance are not modelled.</li>
-<li>Future years are re-planned every few years with that year's import prices, panel output and battery capacity, so the battery stops buying to sell once rising import prices make it unprofitable. Battery capacity fades by the capacity loss you set; a replacement restores it.</li>
+<li>Future years are re-planned (every other year, scaling import costs in between) with that year's import prices, panel output and battery capacity, so the battery stops buying to sell once rising import prices make it unprofitable.</li>
+<li>Battery wear: The planner is charged a wear cost per kWh discharged; the calculator tries levels from none up to battery cost ÷ lifetime throughput and keeps the one with the best NPV, so the battery is only worked harder when the extra earnings outweigh wearing it out sooner. Capacity fades in a straight line to the end-of-life capacity as the battery uses up its cycles or reaches its warranty life, whichever comes first.</li>
 <li>The battery plan assumes each day's usage and solar are known in advance, so it is a best case; real battery controllers do a little worse.</li>
 <li>Savings grow with import-price inflation and shrink with panel degradation. Export income does not inflate.</li>
 <li>CSV timestamps are read as local time; daily-only data is spread across the day with a typical home shape.</li></ul></div>
@@ -98,11 +100,11 @@ const norm=a=>{const s=a.reduce((x,y)=>x+y,0);return a.map(v=>v/s)};
 const SH=norm([2,1.5,1.3,1.2,1.2,1.5,2.5,4,4.5,3.5,3,3,3.2,3,2.8,3,4,6,7,6.5,5.5,4.5,3.5,2.5]);
 const FIELDS={solar:[['kwp','System size (kWp)',4,.1],['tilt','Roof tilt (°)',35,1],['az','Orientation (° from south; − east, + west)',0,5],['shade','Shading loss (%)',0,1],['tot','Total system cost (£, installed, incl. any battery)',9650,50],['invc','Inverter replacement (£)',900,50]],
 tariff:[['pk','Peak rate (p/kWh)',27,.1],['of','Off-peak rate (p/kWh)',8,.1],['os','Off-peak starts (hour)',0,1],['oe','Off-peak ends (hour)',7,1],['seg','Export rate, SEG (p/kWh)',12,.1],['xl','Export limit (kW)',3.68,.01],['pxr','Peak export rate (p/kWh, 0 = none)',0,.1],['pxs','Peak export starts (hour)',16,1],['pxe','Peak export ends (hour)',19,1]],
-batt:[['bsz','Battery size (kWh, 0 for none)',5,.1],['rte','Round-trip efficiency (%)',90,1],['inv','Inverter size (kW)',5,.1],['crate','Battery C-rate (max charge/discharge)',.5,.05],['bdeg','Capacity loss (%/yr)',2,.1],['brc','Battery replacement cost (£, 0 = none)',0,50],['bry','Battery replaced in year',15,1]],
+batt:[['bsz','Battery size (kWh, 0 for none)',5,.1],['rte','Round-trip efficiency (%)',90,1],['inv','Inverter size (kW)',5,.1],['crate','Battery C-rate (max charge/discharge)',.5,.05],['bcost','Battery cost (£)',2500,50],['bcyc','Battery life (full cycles)',6000,100],['bage','Battery warranty life (years)',15,1],['beol','Capacity at end of life (%)',60,1]],
 long:[['g','Import price inflation (%/yr)',4,.5],['deg','Panel degradation (%/yr)',.5,.1],['disc','Discount rate (%)',4,.5],['yf','Yield vs typical (%)',100,1],['iy','Inverter replaced in year',15,1]],
-cmp:[['ctot','Total system cost (£)',6400,50],['ckwp','Solar size (kWp)',4,.1],['cbsz','Battery size (kWh, 0 for none)',0,.1],['crc','Battery replacement cost (£, 0 = none)',0,50]],
+cmp:[['ctot','Total system cost (£)',6400,50],['ckwp','Solar size (kWp)',4,.1],['cbsz','Battery size (kWh, 0 for none)',0,.1],['cbc','Battery cost (£)',0,50]],
 fin:[['dep','Deposit (%)',30,5],['apr','Loan APR (%)',0,.1],['term','Loan term (years)',10,1]]};
-const SCN={c:{g:2,deg:.8,disc:6,yf:92,iy:12,bdeg:3},m:{g:4,deg:.5,disc:4,yf:100,iy:15,bdeg:2},o:{g:6,deg:.4,disc:3,yf:105,iy:18,bdeg:1.5}};
+const SCN={c:{g:2,deg:.8,disc:6,yf:92,iy:12,bcyc:4000},m:{g:4,deg:.5,disc:4,yf:100,iy:15,bcyc:6000},o:{g:6,deg:.4,disc:3,yf:105,iy:18,bcyc:10000}};
 document.querySelectorAll('[data-f]').forEach(el=>{el.innerHTML=FIELDS[el.dataset.f].map(([id,l,v,s,t])=>`<label>${l}<input id="${id}" type="${t||'number'}" value="${v}" ${s?`step="${s}"`:''}></label>`).join('')});
 let P=null,ROWS=null,CH=[true,true],G=null;
 
@@ -151,16 +153,16 @@ const inWin=(h,s,e)=>s==e?false:s<e?h>=s&&h<e:h>=s||h<e,isPx=h=>N('pxr')>0&&inWi
 /* Battery dispatch: for each month's typical day, dynamic programming over battery charge level picks the
    charge/discharge plan with the lowest net cost (imports minus export income). The plan is repeated until it settles into a daily
    cycle where the battery ends the day at the level it started, and that cycle is what gets counted. */
-function sim(cap,ki=1,gf=1){const rte=N('rte')/100,mp=maxP(cap),gc=$('gc').checked,xl=Math.max(0,N('xl')),pk=N('pk'),of=N('of'),seg=N('seg'),pxr=N('pxr');
+function sim(cap,ki=1,gf=1,w=0){const rte=N('rte')/100,mp=maxP(cap),gc=$('gc').checked,xl=Math.max(0,N('xl')),pk=N('pk'),of=N('of'),seg=N('seg'),pxr=N('pxr');
 const ip=[...Array(24).keys()].map(h=>(isOff(h)?of:pk)*ki),ep=[...Array(24).keys()].map(h=>isPx(h)?pxr:seg);
-const K=cap>0?Math.min(72,Math.max(1,Math.ceil(cap/.25))):0,q=K?cap/K:0,kc=K?Math.floor(mp*rte/q+1e-9):0,kd=K?Math.floor(mp/q+1e-9):0;
+const K=cap>0?Math.min(40,Math.max(1,Math.ceil(cap/.25))):0,q=K?cap/K:0,kc=K?Math.floor(mp*rte/q+1e-9):0,kd=K?Math.floor(mp/q+1e-9):0;
 const R={hr:[],pk:0,of:0,ex:0,gen:0,dem:0,cost:0,rev:0,bx:0,cut:0,sx:0,hg:0,chg:0,dis:0};
 const bse=$('bse').checked,step=(d,g,h,dl)=>{let fl=d-g;if(dl>0)fl+=dl*q/rte;else fl+=dl*q;
 if(fl>=0)return{c:fl*ip[h],imp:fl,exp:0};const e=Math.min(-fl,xl,bse||isPx(h)?Infinity:Math.max(0,g-d));return{c:-e*ep[h],imp:0,exp:e}};
 for(let m=0;m<12;m++){const D=P[m],Gm=gf==1?G[m]:G[m].map(v=>v*gf),S=K+1;
 const lim=h=>{const sur=Math.max(0,Gm[h]-D[h]);return gc?kc:Math.min(kc,Math.floor(sur*rte/q+1e-9))};
 let V=new Float64Array(S),pol=null;
-const CT=[...Array(24).keys()].map(h=>{const a=new Float64Array(kd+kc+1);for(let dl=-kd;dl<=kc;dl++)a[dl+kd]=step(D[h],Gm[h],h,dl).c;return a});
+const CT=[...Array(24).keys()].map(h=>{const a=new Float64Array(kd+kc+1);for(let dl=-kd;dl<=kc;dl++)a[dl+kd]=step(D[h],Gm[h],h,dl).c+(dl<0?-dl*q*w:0);return a});
 for(let it=0;it<12;it++){const np=[];for(let h=23;h>=0;h--){const nv=new Float64Array(S),pa=new Int16Array(S),up=K?lim(h):0;
 const ct=CT[h];for(let k=0;k<S;k++){let best=Infinity,bd=0;for(let dl=-Math.min(kd,k),e=Math.min(up,K-k);dl<=e;dl++){const v=ct[dl+kd]+V[k+dl];if(v<best-1e-9){best=v;bd=dl}}nv[k]=best;pa[k]=bd}
 V=nv;np[h]=pa}const v0=V[0];V=V.map(v=>v-v0);
@@ -179,29 +181,40 @@ function payback(cf){let c=cf[0];if(c>=0)return 0;for(let t=1;t<cf.length;t++){c
 const cum=cf=>cf.map((_,i)=>cf.slice(0,i+1).reduce((a,b)=>a+b,0));
 const gbp=v=>(v<0?'−':'')+'£'+Math.abs(Math.round(v)).toLocaleString('en-GB');
 const yrs=v=>v==null?'>25 yrs':v.toFixed(1)+' yrs';
-function run(){if(!P){$('tb').innerHTML='<tr><td colspan="10" style="text-align:left;color:var(--mute)">Upload a CSV or choose a typical home to see results.</td></tr>';draw(null);drawDay();return}
+let WF=[],RG=0;
+function run(refine=true){const gen=++RG;if(!P){$('tb').innerHTML='<tr><td colspan="10" style="text-align:left;color:var(--mute)">Upload a CSV or choose a typical home to see results.</td></tr>';draw(null);drawDay();return}
 const pk=N('pk'),of=N('of'),seg=N('seg'),g=N('g')/100,deg=N('deg')/100,disc=N('disc')/100,iy=N('iy');
 let base=0,dem=0;P.forEach((p,m)=>p.forEach((v,h)=>{base+=v*DIM[m]*(isOff(h)?of:pk)/100;dem+=v*DIM[m]}));
-const SYS=[{name:'Your system',kwp:N('kwp'),sz:Math.max(0,N('bsz')),cost:N('tot'),rc:N('brc')}];
-if($('cmp').checked)SYS.push({name:'Compare to',kwp:N('ckwp'),sz:Math.max(0,N('cbsz')),cost:N('ctot'),rc:N('crc')});
+const SYS=[{name:'Your system',kwp:N('kwp'),sz:Math.max(0,N('bsz')),cost:N('tot'),bc:N('bcost')}];
+if($('cmp').checked)SYS.push({name:'Compare to',kwp:N('ckwp'),sz:Math.max(0,N('cbsz')),cost:N('ctot'),bc:N('cbc')});
 const dep=N('dep')/100,term=N('term'),apr=N('apr')/1200,n=term*12;
-const bdeg=Math.min(Math.max(N('bdeg'),0),50)/100,bry=Math.round(N('bry'));
+const life=Math.max(100,N('bcyc')),bage=Math.max(1,N('bage')),eol=Math.min(Math.max(N('beol'),0),100)/100,brep=$('brep').checked,ki=t=>Math.pow(1+g,t-1);
 /* Future years: the battery is re-planned for sample years using that year's import prices, panel output and
    battery capacity (so it stops trading once that no longer pays), and years in between are interpolated. */
-ROWS_R=SYS.map(({name,kwp,sz,cost,rc},i)=>{G=genProfile(kwp);const s=sim(sz),si=base-s.cost,er=s.rev;
-const rep=sz>0&&rc>0&&bry>=2&&bry<=25,age=t=>rep&&t>=bry?t-bry:t-1,ki=t=>Math.pow(1+g,t-1);
-const ys=[...new Set([1,4,7,10,13,16,19,22,25,...(rep?[bry-1,bry]:[])])].sort((a,b)=>a-b),val={1:si+er};
-for(const t of ys)if(t>1){const st=sim(sz*Math.pow(1-bdeg,age(t)),ki(t),Math.pow(1-deg,t-1));val[t]=base*ki(t)-st.cost+st.rev}
-const yv=t=>{if(val[t]!=null)return val[t];let a=1,b=25;for(const y of ys){if(y<t)a=y;if(y>t){b=y;break}}return val[a]+(val[b]-val[a])*(t-a)/(b-a)};
-const cf=[-cost];for(let t=1;t<=25;t++){let v=yv(t);if(t==iy)v-=N('invc');if(rep&&t==bry)v-=rc;cf.push(v)}
+/* Wear cost: the planner is charged a wear cost per kWh the battery discharges. Several levels are tried, from none up to
+   battery cost / lifetime throughput, each projected over 25 years (capacity fading with use and age, replacement at end
+   of life if ticked), and the level giving the best NPV is kept. */
+const project=(sz,bc,w,every)=>{let age=0,thr=0,eolY=null,last=null;const reps=[],cf=[];
+for(let t=1;t<=25;t++){let v=0,used=sz>0?Math.max(age/bage,thr/(life*sz)):0;
+if(sz>0&&used>=1){if(eolY==null)eolY=t;if(brep){v-=bc;reps.push(t);age=0;thr=0;used=0}}
+const capf=Math.max(.05,1-(1-eol)*used);if(!last||(t-1)%every==0||reps.includes(t)||t==25)last={st:sim(sz*capf,ki(t),Math.pow(1-deg,t-1),w),t};
+const st=last.st;v+=base*ki(t)-st.cost*ki(t)/ki(last.t)+st.rev;if(t==iy)v-=N('invc');cf.push(v);thr+=st.dis;age++}
+return{cf,eolY,reps}};
+ROWS_R=SYS.map(({name,kwp,sz,cost,bc},i)=>{G=genProfile(kwp);const wf=sz>0?bc*100/(life*sz):0;
+const w=wf*(WF[i]??.5);
+const s=sim(sz,1,1,w),si=base-s.cost,er=s.rev,P2=project(sz,bc,w,2),{eolY,reps}=P2,cf=[-cost,...P2.cf];
 const loan=cost*(1-dep),pm=loan?(apr?loan*apr/(1-Math.pow(1+apr,-n)):loan/n):0,cfF=cf.slice();cfF[0]=-cost*dep;for(let t=1;t<=Math.min(term,25);t++)cfF[t]-=pm*12;
-return{i,name,kwp,sz,cost,s1:si+er,su:s.su,ss:s.ss,cf,cfF,pb:payback(cf),pf:payback(cfF),npv:npv(cf,disc),irr:irr(cf),gain:cf.reduce((a,b)=>a+b,0),gen:s.gen,hr:s.hr,bx:s.bx,cut:s.cut,fint:pm*12*term-loan}});
+return{i,name,kwp,sz,cost,s1:si+er,su:s.su,ss:s.ss,cf,cfF,pb:payback(cf),pf:payback(cfF),npv:npv(cf,disc),irr:irr(cf),gain:cf.reduce((a,b)=>a+b,0),gen:s.gen,hr:s.hr,cyc:sz>0?s.dis/sz:0,eolY,reps,w,bx:s.bx,cut:s.cut,fint:pm*12*term-loan}});
 const kw=v=>+v.toFixed(2)+' kW',bat=ROWS_R.filter(r=>r.sz>0);
-$('mpn').textContent=bat.length?bat.map(r=>`${ROWS_R.length>1?r.name+': m':'M'}ax charge/discharge ${kw(maxP(r.sz))} when new`).join('; ')+'. This is the lower of the inverter size and C-rate × battery size, and falls as the battery loses capacity.'+(ROWS_R.length>1?' Both systems share the inverter and C-rate.':''):'';
+$('mpn').innerHTML=bat.map(r=>`${ROWS_R.length>1?'<b>'+r.name+':</b> ':''}Max charge/discharge ${kw(maxP(r.sz))} when new (the lower of the inverter size and C-rate × battery size). Wear cost ${r.w.toFixed(1)}p per kWh discharged. Year 1: ${Math.round(r.cyc)} full cycles. ${r.eolY?`End of life in year ${r.eolY}`+(r.reps.length?`, replaced in year ${r.reps.join(' and ')}.`:', not replaced.'):'Still within its life at year 25.'}`).join('<br>')+(bat.length&&ROWS_R.length>1?'<br>Both systems share the inverter, C-rate and battery life settings.':'');
 $('sum').textContent=`Annual use ${Math.round(dem).toLocaleString()} kWh. Estimated generation ${Math.round(ROWS_R[0].gen).toLocaleString()} kWh/year (${Math.round(ROWS_R[0].gen/Math.max(N('kwp'),.01))} kWh per kWp).`+(ROWS_R[0].bx>1?` Battery sells ${Math.round(ROWS_R[0].bx).toLocaleString()} kWh/year to the grid.`:'')+(ROWS_R[0].cut>.01*ROWS_R[0].gen?` ⚠ ${Math.round(ROWS_R[0].cut).toLocaleString()} kWh/year of solar is lost to the export limit.`:'');
 $('tb').innerHTML=ROWS_R.map((r,i)=>`<tr><td>${ROWS_R.length>1?`<label class="chk" style="margin:0"><input type="checkbox" data-c="${i}" ${CH[i]?'checked':''}>`:''}${r.name}: ${r.kwp} kWp, ${r.sz?r.sz+' kWh battery':'no battery'}${ROWS_R.length>1?'</label>':''}</td><td>${gbp(r.cost)}</td><td>${gbp(r.s1)}</td><td>${Math.round(r.su*100)}%</td><td>${Math.round(r.ss*100)}%</td><td>${yrs(r.pb)}</td><td>${yrs(r.pf)}</td><td>${gbp(r.npv)}</td><td>${r.irr==null?'–':(r.irr*100).toFixed(1)+'%'}</td><td>${gbp(r.gain)}</td></tr>`).join('');
 $('hint').hidden=ROWS_R.length<2;
-draw(charted());drawDay()}
+draw(charted());drawDay();
+const todo=SYS.map((x,i)=>({...x,i,wf:x.sz>0?x.bc*100/(life*x.sz):0})).filter(x=>x.wf>0);
+if(refine&&todo.length){$('sum').textContent+=' Fine-tuning battery wear…';const jobs=[],res={};todo.forEach(x=>[0,.25,.5,.75,1].forEach(f=>jobs.push([x,f])));
+const next=()=>{if(gen!=RG)return;if(!jobs.length){let ch=false;todo.forEach(x=>{let b=-Infinity,bf=0;for(const f of [0,.25,.5,.75,1]){const v=res[x.i+':'+f];if(v>b+1e-6){b=v;bf=f}}if(WF[x.i]!==bf){WF[x.i]=bf;ch=true}});run(false);return}
+const [x,f]=jobs.shift();G=genProfile(x.kwp);res[x.i+':'+f]=npv([-x.cost,...project(x.sz,x.bc,x.wf*f,3).cf],disc);setTimeout(next,0)};setTimeout(next,0)}}
 const charted=()=>ROWS_R.filter(r=>ROWS_R.length<2||CH[r.i]);
 let ROWS_R=[];
 $('tb').onchange=e=>{const c=e.target.dataset.c;if(c!=null){CH[c]=e.target.checked;draw(charted())}};
