@@ -83,7 +83,7 @@ canvas{width:100%;height:290px;display:block}
 <div class="res"><ul class="notes">
 <li>This is an estimate, not a quote or financial advice. Generation uses typical UK yields adjusted for tilt, orientation and shading; use an installer's survey for real figures.</li>
 <li>Each month is modelled as one typical day, hour by hour. Standing charges, VAT and maintenance are not modelled.</li>
-<li>Battery capacity fades each year by the capacity loss you set, and the battery's share of the savings shrinks with it (estimated by modelling the battery new and at its most worn, and scaling between the two). A replacement restores full capacity.</li>
+<li>Future years are re-planned every few years with that year's import prices, panel output and battery capacity, so the battery stops buying to sell once rising import prices make it unprofitable. Battery capacity fades by the capacity loss you set; a replacement restores it.</li>
 <li>The battery plan assumes each day's usage and solar are known in advance, so it is a best case; real battery controllers do a little worse.</li>
 <li>Savings grow with import-price inflation and shrink with panel degradation. Export income does not inflate.</li>
 <li>CSV timestamps are read as local time; daily-only data is spread across the day with a typical home shape.</li></ul></div>
@@ -149,13 +149,13 @@ const inWin=(h,s,e)=>s==e?false:s<e?h>=s&&h<e:h>=s||h<e,isPx=h=>N('pxr')>0&&inWi
 /* Battery dispatch: for each month's typical day, dynamic programming over battery charge level picks the
    charge/discharge plan with the lowest net cost (imports minus export income). The plan is repeated until it settles into a daily
    cycle where the battery ends the day at the level it started, and that cycle is what gets counted. */
-function sim(cap){const rte=N('rte')/100,mp=N('mp'),gc=$('gc').checked,xl=Math.max(0,N('xl')),pk=N('pk'),of=N('of'),seg=N('seg'),pxr=N('pxr');
-const ip=[...Array(24).keys()].map(h=>isOff(h)?of:pk),ep=[...Array(24).keys()].map(h=>isPx(h)?pxr:seg);
+function sim(cap,ki=1,gf=1){const rte=N('rte')/100,mp=N('mp'),gc=$('gc').checked,xl=Math.max(0,N('xl')),pk=N('pk'),of=N('of'),seg=N('seg'),pxr=N('pxr');
+const ip=[...Array(24).keys()].map(h=>(isOff(h)?of:pk)*ki),ep=[...Array(24).keys()].map(h=>isPx(h)?pxr:seg);
 const K=cap>0?Math.min(72,Math.max(1,Math.ceil(cap/.25))):0,q=K?cap/K:0,kc=K?Math.floor(mp*rte/q+1e-9):0,kd=K?Math.floor(mp/q+1e-9):0;
 const R={hr:[],pk:0,of:0,ex:0,gen:0,dem:0,cost:0,rev:0,bx:0,cut:0,sx:0,hg:0,chg:0,dis:0};
 const bse=$('bse').checked,step=(d,g,h,dl)=>{let fl=d-g;if(dl>0)fl+=dl*q/rte;else fl+=dl*q;
 if(fl>=0)return{c:fl*ip[h],imp:fl,exp:0};const e=Math.min(-fl,xl,bse||isPx(h)?Infinity:Math.max(0,g-d));return{c:-e*ep[h],imp:0,exp:e}};
-for(let m=0;m<12;m++){const D=P[m],Gm=G[m],S=K+1;
+for(let m=0;m<12;m++){const D=P[m],Gm=gf==1?G[m]:G[m].map(v=>v*gf),S=K+1;
 const lim=h=>{const sur=Math.max(0,Gm[h]-D[h]);return gc?kc:Math.min(kc,Math.floor(sur*rte/q+1e-9))};
 let V=new Float64Array(S),pol=null;
 const CT=[...Array(24).keys()].map(h=>{const a=new Float64Array(kd+kc+1);for(let dl=-kd;dl<=kc;dl++)a[dl+kd]=step(D[h],Gm[h],h,dl).c;return a});
@@ -184,11 +184,14 @@ const SYS=[{name:'Your system',kwp:N('kwp'),sz:Math.max(0,N('bsz')),cost:N('tot'
 if($('cmp').checked)SYS.push({name:'Compare to',kwp:N('ckwp'),sz:Math.max(0,N('cbsz')),cost:N('ctot'),rc:N('crc')});
 const dep=N('dep')/100,term=N('term'),apr=N('apr')/1200,n=term*12;
 const bdeg=Math.min(Math.max(N('bdeg'),0),50)/100,bry=Math.round(N('bry'));
+/* Future years: the battery is re-planned for sample years using that year's import prices, panel output and
+   battery capacity (so it stops trading once that no longer pays), and years in between are interpolated. */
 ROWS_R=SYS.map(({name,kwp,sz,cost,rc},i)=>{G=genProfile(kwp);const s=sim(sz),si=base-s.cost,er=s.rev;
-const rep=sz>0&&rc>0&&bry>=2&&bry<=25,age=t=>rep&&t>=bry?t-bry:t-1,fmin=Math.pow(1-bdeg,rep?Math.max(bry-2,25-bry):24);
-let siL=si,erL=er;if(sz>0&&bdeg>0){const s0=sim(0),sL=fmin>.02?sim(sz*fmin):s0;siL=base-sL.cost;erL=sL.rev}
-const lerp=(a,b,f)=>fmin<1?b+(a-b)*(f-fmin)/(1-fmin):a;
-const cf=[-cost];for(let t=1;t<=25;t++){const d=Math.pow(1-deg,t-1),fc=Math.pow(1-bdeg,age(t));let v=lerp(si,siL,fc)*d*Math.pow(1+g,t-1)+lerp(er,erL,fc)*d;if(t==iy)v-=N('invc');if(rep&&t==bry)v-=rc;cf.push(v)}
+const rep=sz>0&&rc>0&&bry>=2&&bry<=25,age=t=>rep&&t>=bry?t-bry:t-1,ki=t=>Math.pow(1+g,t-1);
+const ys=[...new Set([1,4,7,10,13,16,19,22,25,...(rep?[bry-1,bry]:[])])].sort((a,b)=>a-b),val={1:si+er};
+for(const t of ys)if(t>1){const st=sim(sz*Math.pow(1-bdeg,age(t)),ki(t),Math.pow(1-deg,t-1));val[t]=base*ki(t)-st.cost+st.rev}
+const yv=t=>{if(val[t]!=null)return val[t];let a=1,b=25;for(const y of ys){if(y<t)a=y;if(y>t){b=y;break}}return val[a]+(val[b]-val[a])*(t-a)/(b-a)};
+const cf=[-cost];for(let t=1;t<=25;t++){let v=yv(t);if(t==iy)v-=N('invc');if(rep&&t==bry)v-=rc;cf.push(v)}
 const loan=cost*(1-dep),pm=loan?(apr?loan*apr/(1-Math.pow(1+apr,-n)):loan/n):0,cfF=cf.slice();cfF[0]=-cost*dep;for(let t=1;t<=Math.min(term,25);t++)cfF[t]-=pm*12;
 return{i,name,kwp,sz,cost,s1:si+er,su:s.su,ss:s.ss,cf,cfF,pb:payback(cf),pf:payback(cfF),npv:npv(cf,disc),irr:irr(cf),gain:cf.reduce((a,b)=>a+b,0),gen:s.gen,hr:s.hr,bx:s.bx,cut:s.cut,fint:pm*12*term-loan}});
 $('sum').textContent=`Annual use ${Math.round(dem).toLocaleString()} kWh. Estimated generation ${Math.round(ROWS_R[0].gen).toLocaleString()} kWh/year (${Math.round(ROWS_R[0].gen/Math.max(N('kwp'),.01))} kWh per kWp).`+(ROWS_R[0].bx>1?` Battery sells ${Math.round(ROWS_R[0].bx).toLocaleString()} kWh/year to the grid.`:'')+(ROWS_R[0].cut>.01*ROWS_R[0].gen?` ⚠ ${Math.round(ROWS_R[0].cut).toLocaleString()} kWh/year of solar is lost to the export limit.`:'');
