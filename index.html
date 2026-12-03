@@ -90,6 +90,7 @@ canvas{touch-action:pan-y;-webkit-touch-callout:none;-webkit-user-select:none;us
 <p class="help" id="thelp" hidden></p><div id="cards"></div>
 <p class="status" id="hint" hidden>Tick the systems to show on the chart.</p></div>
 <div class="res"><h2 id="ct2" style="font-size:1.15rem;margin-bottom:8px">Cumulative cash position</h2><canvas id="cv2"></canvas><p class="status">Hover, or press and hold, on the chart to read exact values.</p></div>
+<div class="res"><h2 style="font-size:1.15rem;margin-bottom:6px">Battery health</h2><p class="sum">Solid line: usable capacity as a % of new. Dashed line: energy discharged so far as a % of the warranted total. The warranty ends when capacity falls to the floor, the throughput reaches 100% or the term runs out, whichever comes first.</p><canvas id="cv3"></canvas><p class="status">Hover, or press and hold, on the chart to read exact values.</p></div>
 <div class="res"><div class="dh"><h2 style="font-size:1.15rem">Typical day</h2><select id="dsys" hidden aria-label="System to show"></select></div>
 <p class="sum">Average power each hour (kW) on a typical July and December day, using the battery plan the calculator chose. Hover, or press and hold, on a chart to read exact values.</p>
 <div class="lg"><span><i style="background:var(--ink);height:3px;vertical-align:3px"></i>Your usage</span><span><i style="background:var(--sun);opacity:.6"></i>Solar</span><span><i style="background:var(--mute);opacity:.45"></i>Grid import</span><span><i style="background:var(--fin)"></i>Export (below zero)</span><span><i style="background:var(--bat);opacity:.6"></i>Battery charge level</span><span><i style="background:var(--line)"></i>Off-peak hours</span></div>
@@ -206,7 +207,7 @@ const cum=cf=>cf.map((_,i)=>cf.slice(0,i+1).reduce((a,b)=>a+b,0));
 const gbp=v=>(v<0?'−':'')+'£'+Math.abs(Math.round(v)).toLocaleString('en-GB');
 const AP=()=>Math.max(5,Math.min(40,Math.round(N('yrs'))||25)),yrs=v=>v==null?'>'+AP()+' yrs':v.toFixed(1)+' yrs';
 let WF=[],RG=0;
-function run(refine=true){const gen=++RG;if(!P){$('tb').innerHTML='<tr><td colspan="10" style="text-align:left;color:var(--mute)">Upload a CSV or choose a typical home to see results.</td></tr>';$('cards').innerHTML='<p class="status">Upload a CSV or choose a typical home to see results.</p>';draw(null);drawDay();return}
+function run(refine=true){const gen=++RG;if(!P){$('tb').innerHTML='<tr><td colspan="10" style="text-align:left;color:var(--mute)">Upload a CSV or choose a typical home to see results.</td></tr>';$('cards').innerHTML='<p class="status">Upload a CSV or choose a typical home to see results.</p>';draw(null);drawBat(null);drawDay();return}
 const pk=N('pk'),of=N('of'),seg=N('seg'),g=N('g')/100,deg=N('deg')/100,disc=N('disc')/100,iy=N('iy');
 let base=0,dem=0;P.forEach((p,m)=>p.forEach((v,h)=>{base+=v*DIM[m]*(isOff(h)?of:pk)/100;dem+=v*DIM[m]}));
 const mod=Math.max(0,N('bmod')),mc=Math.max(0,N('bcost')),sys=(name,kwp,qty,cost)=>(qty=Math.max(0,Math.round(qty)),{name,kwp,qty,mod,sz:qty*mod,cost,bc:qty*mc});
@@ -220,17 +221,17 @@ bage=Math.max(1,lb=='w'?N('bage'):lb=='r'?N('bcal'):(N('bage')+N('bcal'))/2),wte
 /* Wear cost: the planner is charged a wear cost per kWh the battery discharges. Several levels are tried, from none up to
    battery cost / lifetime throughput, each projected over the analysis period (capacity fading with use and age, replacement at end
    of life if ticked), and the level giving the best NPV is kept. */
-const project=(sz,bc,w,every)=>{let age=0,thr=0,eolY=null,last=null,wy=null;const reps=[],cf=[];
+const project=(sz,bc,w,every)=>{let age=0,thr=0,eolY=null,last=null,wy=null;const reps=[],cf=[],cap=[1],tp=[0];
 for(let t=1;t<=Y;t++){if(sz>0&&wy==null&&age<wterm&&thr>=wc*sz)wy=t;let v=0,used=sz>0?Math.max(age/bage,thr/(life*sz)):0;
 if(sz>0&&used>=1){if(eolY==null)eolY=t;if(brep){v-=bc;reps.push(t);age=0;thr=0;used=0}}
 const capf=Math.max(.05,1-(1-eol)*used);if(!last||(t-1)%every==0||reps.includes(t)||t==Y)last={st:sim(sz*capf,ki(t),Math.pow(1-deg,t-1),w),t};
-const st=last.st;v+=base*ki(t)-st.cost*ki(t)/ki(last.t)+st.rev;if(t==iy)v-=N('invc');cf.push(v);thr+=st.dis;age++}
-return{cf,eolY,reps,wy}};
+const st=last.st;v+=base*ki(t)-st.cost*ki(t)/ki(last.t)+st.rev;if(t==iy)v-=N('invc');cf.push(v);thr+=st.dis;age++;cap.push(sz>0?Math.max(.05,1-(1-eol)*Math.max(age/bage,thr/(life*sz))):1);tp.push(thr)}
+return{cf,eolY,reps,wy,cap,tp}};
 ROWS_R=SYS.map(({name,kwp,qty,sz,cost,bc},i)=>{G=genProfile(kwp);const wf=sz>0?bc*100/(life*sz):0;
 const w=wf*(WF[i]??.5);
 const s=sim(sz,1,1,w),si=base-s.cost,er=s.rev,P2=project(sz,bc,w,2),{eolY,reps,wy}=P2,cf=[-cost,...P2.cf];
 const loan=cost*(1-dep),pm=loan?(apr?loan*apr/(1-Math.pow(1+apr,-n)):loan/n):0,cfF=cf.slice();cfF[0]=-cost*dep;for(let t=1;t<=Math.min(term,Y);t++)cfF[t]-=pm*12;
-return{i,name,kwp,qty,sz,cost,s1:si+er,su:s.su,ss:s.ss,cf,cfF,pb:payback(cf),pf:payback(cfF),npv:npv(cf,disc),irr:irr(cf),gain:cf.reduce((a,b)=>a+b,0),gen:s.gen,hr:s.hr,cyc:sz>0?s.dis/sz:0,eolY,reps,wy,w,bx:s.bx,cut:s.cut,fint:pm*12*term-loan}});
+return{i,name,kwp,qty,sz,cost,s1:si+er,su:s.su,ss:s.ss,cf,cfF,pb:payback(cf),pf:payback(cfF),npv:npv(cf,disc),irr:irr(cf),gain:cf.reduce((a,b)=>a+b,0),gen:s.gen,hr:s.hr,cyc:sz>0?s.dis/sz:0,eolY,reps,wy,w,cap:P2.cap,tp:P2.tp,wk:wc*sz,sz,wterm,eol,bx:s.bx,cut:s.cut,fint:pm*12*term-loan}});
 $('gh').textContent=Y+'-yr gain (cash)';
 const kw=v=>+v.toFixed(2)+' kW',bat=ROWS_R.filter(r=>r.sz>0);
 $('mpn').innerHTML=bat.map(r=>`${ROWS_R.length>1?'<b>'+r.name+':</b> ':''}${r.qty} × ${mod} kWh = ${+r.sz.toFixed(2)} kWh, ${gbp(r.qty*mc)}. Max charge/discharge ${kw(maxP(r.sz))} when new (the lower of the inverter size and C-rate × battery size). Modelled life ${Math.round(life).toLocaleString()} cycles or ${+bage.toFixed(1)} years, whichever comes first. Wear cost ${r.w.toFixed(1)}p per kWh discharged. Year 1: ${Math.round(r.cyc)} full cycles. ${r.eolY?`End of life in year ${r.eolY}`+(r.reps.length?`, replaced in year ${r.reps.join(' and ')}.`:', not replaced.'):`Still within its life at year ${Y}.`}`+(r.wy?` <span class="warn">⚠ Uses up its warranted ${+(N('bwm')*r.qty).toFixed(1)} MWh in year ${r.wy}, before the ${wterm}-year warranty ends.</span>`:'')).join('<br>')+(bat.length&&ROWS_R.length>1?'<br>Both systems use the same battery module, inverter and C-rate.':'');
@@ -239,19 +240,19 @@ const spec=r=>`${r.kwp} kWp, ${r.sz?(r.qty>1?r.qty+' × '+mod+' kWh battery':r.s
 $('tb').innerHTML=ROWS_R.map((r,i)=>`<tr><td>${ROWS_R.length>1?`<label class="chk" style="margin:0"><input type="checkbox" data-c="${i}" ${CH[i]?'checked':''}>`:''}<span>${r.name}<small class="sub">${spec(r)}</small></span>${ROWS_R.length>1?'</label>':''}</td><td>${gbp(r.cost)}</td><td>${gbp(r.s1)}</td><td>${Math.round(r.su*100)}%</td><td>${Math.round(r.ss*100)}%</td><td>${yrs(r.pb)}</td><td>${yrs(r.pf)}</td><td>${gbp(r.npv)}</td><td>${r.irr==null?'–':(r.irr*100).toFixed(1)+'%'}</td><td>${gbp(r.gain)}</td></tr>`).join('');
 $('cards').innerHTML=ROWS_R.map((r,i)=>`<div class="card"><div class="ch"><h3>${desc(r)}</h3>${ROWS_R.length>1?`<label class="chk"><input type="checkbox" data-c="${i}" ${CH[i]?'checked':''}>Chart</label>`:''}</div><div class="kv">${vals(r).map((v,j)=>`<span class="k">${names[j]}<button type="button" class="hb" aria-label="What is this?" aria-expanded="false">ⓘ</button></span><span class="v">${v}</span><span class="help" hidden>${COLH[j+1]}</span>`).join('')}</div></div>`).join('');fit();
 $('hint').hidden=ROWS_R.length<2;
-draw(charted());drawDay();
+draw(charted());drawDay();drawBat(charted());
 const todo=SYS.map((x,i)=>({...x,i,wf:x.sz>0?x.bc*100/(life*x.sz):0})).filter(x=>x.wf>0);
 if(refine&&todo.length){$('sum').textContent+=' Fine-tuning battery wear…';const jobs=[],res={};todo.forEach(x=>[0,.25,.5,.75,1].forEach(f=>jobs.push([x,f])));
 const next=()=>{if(gen!=RG)return;if(!jobs.length){let ch=false;todo.forEach(x=>{let b=-Infinity,bf=0;for(const f of [0,.25,.5,.75,1]){const v=res[x.i+':'+f];if(v>b+1e-6){b=v;bf=f}}if(WF[x.i]!==bf){WF[x.i]=bf;ch=true}});run(false);return}
 const [x,f]=jobs.shift();G=genProfile(x.kwp);res[x.i+':'+f]=npv([-x.cost,...project(x.sz,x.bc,x.wf*f,3).cf],disc);setTimeout(next,0)};setTimeout(next,0)}}
 const charted=()=>ROWS_R.filter(r=>ROWS_R.length<2||CH[r.i]);
 let ROWS_R=[];
-const chk=e=>{const c=e.target.dataset.c;if(c!=null){CH[c]=e.target.checked;document.querySelectorAll(`[data-c="${c}"]`).forEach(x=>x.checked=CH[c]);draw(charted())}};
+const chk=e=>{const c=e.target.dataset.c;if(c!=null){CH[c]=e.target.checked;document.querySelectorAll(`[data-c="${c}"]`).forEach(x=>x.checked=CH[c]);draw(charted());drawBat(charted())}};
 $('tb').onchange=chk;$('cards').onchange=chk;
 $('cards').onclick=e=>{const b=e.target.closest('.hb');if(b){const hp=b.parentElement.nextElementSibling.nextElementSibling;hp.hidden=!hp.hidden;b.setAttribute('aria-expanded',String(!hp.hidden))}};
 
 /* ---------- chart read-outs: hover with a mouse, press and hold on touch ---------- */
-let HV={c:null,d:null};
+let HV={c:null,d:null,b:null};
 function tip(x,W,H,ax,top,lines,col){x.font='12px system-ui';const w=Math.max(...lines.map(([t])=>x.measureText(t).width))+14,h=lines.length*16+8;
 let bx=ax+12;if(bx+w>W-2)bx=ax-12-w;if(bx<2)bx=2;const by=Math.max(2,Math.min(top,H-h-2));
 x.fillStyle=col('--card');x.strokeStyle=col('--line');x.lineWidth=1;x.globalAlpha=.96;x.fillRect(bx,by,w,h);x.globalAlpha=1;x.strokeRect(bx+.5,by+.5,w-1,h-1);
@@ -293,6 +294,7 @@ const L2=[[`${hh(h)}–${hh(h+1)} (${isOff(h)?'off-peak':'peak'})`,null,1],['Usa
 if(r.sz>0)L2.push([`Battery ${Math.round(v.s0/r.sz*100)}% → ${Math.round(v.s1/r.sz*100)}%`,col('--bat')]);tip(x,W,H,X(h+.5),T+4,L2,col)}})}
 $('dsys').onchange=()=>{DSEL=+$('dsys').value;drawDay()};
 scrub($('cv2'),px=>{HV.c=px==null||!$('cv2')._t?null:$('cv2')._t(px);draw(charted())});
+scrub($('cv3'),px=>{HV.b=px==null||!$('cv3')._t?null:$('cv3')._t(px);drawBat(charted())});
 [0,1].forEach(pi=>scrub($('dc'+pi),px=>{HV.d=px==null||!$('dc'+pi)._h?null:{pi,h:$('dc'+pi)._h(px)};drawDay()}));
 
 /* ---------- chart ---------- */
@@ -312,11 +314,35 @@ c._t=px=>Math.max(0,Math.min(NY,Math.round((px-L)/(W-L-R)*NY)));
 if(HV.c!=null){const t=Math.min(HV.c,NY);x.strokeStyle=col('--ink');x.lineWidth=1;x.setLineDash([3,3]);x.beginPath();x.moveTo(X(t),T);x.lineTo(X(t),H-B);x.stroke();x.setLineDash([]);
 const L2=[[t?'Year '+t:'Upfront (year 0)',null,1]];rs.forEach((r,k)=>{[0,1].forEach(j=>{x.fillStyle=C[r.i];x.beginPath();x.arc(X(t),Y(S[k][j][t]),3.5,0,7);x.fill()});
 L2.push([(rs.length>1?r.name+': ':'')+'cash '+gbp(S[k][0][t])+', finance '+gbp(S[k][1][t]),C[r.i]])});tip(x,W,H,X(t),T,L2,col)}}
+/* ---------- battery health chart ---------- */
+function drawBat(all){const c=$('cv3'),x=c.getContext('2d'),dp=devicePixelRatio||1,W=c.clientWidth,H=c.clientHeight;c.width=W*dp;c.height=H*dp;x.setTransform(dp,0,0,dp,0,0);x.clearRect(0,0,W,H);c._t=null;
+const cs=getComputedStyle(document.documentElement),col=n=>cs.getPropertyValue(n).trim();x.font='12px system-ui';const C=[col('--sun'),col('--fin')];
+const rs=(all||[]).filter(r=>r.sz>0);
+if(!rs.length){x.fillStyle=col('--mute');x.fillText(!P?'Results will appear here.':(all&&all.length?'No battery in the charted systems.':'Tick a system in the table to chart it.'),20,30);return}
+const LG=rs.map(r=>['■ '+r.name,C[r.i]]).concat([['—— capacity',col('--mute')],['- - - throughput used',col('--mute')]]);let lx=0,ly=0;const LP=LG.map(([t])=>{const w=x.measureText(t).width;if(lx&&lx+w>W-64){lx=0;ly++}const o=[lx,ly];lx+=w+16;return o});
+const pct=r=>r.tp.map(v=>r.wk>0?v/r.wk*100:0),S=rs.map(r=>[r.cap.map(v=>v*100),pct(r)]);
+const hi=Math.max(100,...S.map(s=>Math.max(...s[1])))*1.05,lo=0,L=44,R=12,T=26+ly*16,B=44,NY=rs[0].cap.length-1,X=t=>L+(W-L-R)*t/NY,Y=v=>T+(H-T-B)*(1-(v-lo)/(hi-lo));
+x.fillStyle=col('--mute');x.strokeStyle=col('--line');x.lineWidth=1;
+for(let v=0;v<=hi;v+=hi>150?50:25){x.beginPath();x.moveTo(L,Y(v));x.lineTo(W-R,Y(v));x.stroke();x.textAlign='right';x.fillText(v+'%',L-6,Y(v)+4)}
+x.textAlign='center';for(let t=0;t<=NY;t+=NY>30?10:5)x.fillText(t,X(t),H-B+16);x.fillText('Years',(L+W-R)/2,H-B+32);
+// warranty markers: 100% throughput, capacity floor, term
+const r0=rs[0];x.strokeStyle=col('--ink');x.globalAlpha=.55;x.lineWidth=1;x.setLineDash([2,4]);
+x.beginPath();x.moveTo(L,Y(100));x.lineTo(W-R,Y(100));x.moveTo(L,Y(r0.eol*100));x.lineTo(W-R,Y(r0.eol*100));if(r0.wterm<=NY){x.moveTo(X(r0.wterm),T);x.lineTo(X(r0.wterm),H-B)}x.stroke();x.setLineDash([]);x.globalAlpha=1;
+x.fillStyle=col('--mute');x.textAlign='right';x.fillText('warranted throughput',W-R-4,Y(100)-5);x.fillText('capacity floor '+Math.round(r0.eol*100)+'%',W-R-4,Y(r0.eol*100)+14);
+if(r0.wterm<=NY){x.textAlign='left';x.fillText('warranty ends',X(r0.wterm)+4,H-B-6)}
+const line=(r,arr,fresh,cl,dash)=>{x.strokeStyle=cl;x.lineWidth=2.5;x.setLineDash(dash);x.beginPath();arr.forEach((v,t)=>{t?x.lineTo(X(t),Y(v)):x.moveTo(X(t),Y(v));if(r.reps.includes(t+1))x.lineTo(X(t),Y(fresh))});x.stroke();x.setLineDash([])};
+rs.forEach((r,k)=>{line(r,S[k][0],100,C[r.i],[]);line(r,S[k][1],0,C[r.i],[7,5])});
+x.textAlign='left';LG.forEach(([t,cl],k)=>{x.fillStyle=cl;x.fillText(t,L+8+LP[k][0],12+LP[k][1]*16)});
+c._t=px=>Math.max(0,Math.min(NY,Math.round((px-L)/(W-L-R)*NY)));
+if(HV.b!=null){const t=Math.min(HV.b,NY);x.strokeStyle=col('--ink');x.lineWidth=1;x.setLineDash([3,3]);x.beginPath();x.moveTo(X(t),T);x.lineTo(X(t),H-B);x.stroke();x.setLineDash([]);
+const L2=[[t?'Year '+t:'New (year 0)',null,1]];rs.forEach((r,k)=>{[0,1].forEach(j=>{x.fillStyle=C[r.i];x.beginPath();x.arc(X(t),Y(S[k][j][t]),3.5,0,7);x.fill()});
+const nm=rs.length>1?r.name+': ':'';L2.push([nm+'capacity '+Math.round(S[k][0][t])+'% ('+(r.sz*r.cap[t]).toFixed(1)+' kWh)',C[r.i]]);
+L2.push([(nm?' '.repeat(2):'')+'discharged '+(r.tp[t]/1000).toFixed(1)+' of '+(r.wk/1000).toFixed(1)+' MWh ('+Math.round(S[k][1][t])+'%)'+(r.reps.includes(t+1)?' · then replaced':''),C[r.i]])});tip(x,W,H,X(t),T,L2,col)}}
 document.getElementById('f').addEventListener('input',e=>{if(e.target.id=='file')return;clearTimeout(window._t);window._t=setTimeout(run,120)});
 $('cmp').onchange=()=>{$('cmpf').hidden=!$('cmp').checked;run()};
 $('scn').onchange=()=>{const s=SCN[$('scn').value];for(const k in s)$(k).value=s[k];run()};
 function fit(){const r=$('tw').parentElement;r.classList.remove('narrow');if($('tw').scrollWidth>$('tw').clientWidth+1)r.classList.add('narrow')}
-addEventListener('resize',()=>{fit();if(P){draw(charted());drawDay()}});
+addEventListener('resize',()=>{fit();if(P){draw(charted());drawDay();drawBat(charted())}});
 $('typ').click();
 </script>
 </body>
