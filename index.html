@@ -90,7 +90,7 @@ canvas{touch-action:pan-y;-webkit-touch-callout:none;-webkit-user-select:none;us
 <p class="help" id="thelp" hidden></p><div id="cards"></div>
 <p class="status" id="hint" hidden>Tick the systems to show on the chart.</p></div>
 <div class="res"><h2 id="ct2" style="font-size:1.15rem;margin-bottom:8px">Cumulative cash position</h2><canvas id="cv2"></canvas><p class="status">Hover, or press and hold, on the chart to read exact values.</p></div>
-<div class="res"><h2 style="font-size:1.15rem;margin-bottom:6px">Battery health</h2><p class="sum">Solid line: usable capacity as a % of new. Dashed line: energy discharged so far as a % of the warranted total. The warranty ends when capacity falls to the floor, the throughput reaches 100% or the term runs out, whichever comes first.</p><canvas id="cv3"></canvas><p class="status">Hover, or press and hold, on the chart to read exact values.</p></div>
+<div class="res"><h2 style="font-size:1.15rem;margin-bottom:6px">Battery health</h2><p class="sum">Solid line: usable capacity as a % of new. Dashed line: energy discharged so far as a % of the warranted total. The warranty ends when capacity falls to the floor, the throughput reaches 100% or the term runs out, whichever comes first; the coloured marker shows when that happens for each battery.</p><canvas id="cv3"></canvas><p class="status">Hover, or press and hold, on the chart to read exact values.</p></div>
 <div class="res"><div class="dh"><h2 style="font-size:1.15rem">Typical day</h2><select id="dsys" hidden aria-label="System to show"></select></div>
 <p class="sum">Average power each hour (kW) on a typical July and December day, using the battery plan the calculator chose. Hover, or press and hold, on a chart to read exact values.</p>
 <div class="lg"><span><i style="background:var(--ink);height:3px;vertical-align:3px"></i>Your usage</span><span><i style="background:var(--sun);opacity:.6"></i>Solar</span><span><i style="background:var(--mute);opacity:.45"></i>Grid import</span><span><i style="background:var(--fin)"></i>Export (below zero)</span><span><i style="background:var(--bat);opacity:.6"></i>Battery charge level</span><span><i style="background:var(--line)"></i>Off-peak hours</span></div>
@@ -255,7 +255,7 @@ $('cards').onclick=e=>{const b=e.target.closest('.hb');if(b){const hp=b.parentEl
 let HV={c:null,d:null,b:null};
 function tip(x,W,H,ax,top,lines,col){x.font='12px system-ui';const w=Math.max(...lines.map(([t])=>x.measureText(t).width))+14,h=lines.length*16+8;
 let bx=ax+12;if(bx+w>W-2)bx=ax-12-w;if(bx<2)bx=2;const by=Math.max(2,Math.min(top,H-h-2));
-x.fillStyle=col('--card');x.strokeStyle=col('--line');x.lineWidth=1;x.globalAlpha=.96;x.fillRect(bx,by,w,h);x.globalAlpha=1;x.strokeRect(bx+.5,by+.5,w-1,h-1);
+x.fillStyle=col('--card');x.strokeStyle=col('--line');x.lineWidth=1;x.fillRect(bx,by,w,h);x.globalAlpha=1;x.strokeRect(bx+.5,by+.5,w-1,h-1);
 x.textAlign='left';lines.forEach(([t,cl,b],i)=>{x.font=(b?'600 ':'')+'12px system-ui';x.fillStyle=cl||col('--ink');x.fillText(t,bx+7,by+17+i*16)});x.font='12px system-ui'}
 function scrub(c,set){let tm=null,act=false,sx=0,sy=0;const pos=e=>e.clientX-c.getBoundingClientRect().left,end=()=>{clearTimeout(tm);tm=null;act=false;set(null)};
 c.addEventListener('pointerdown',e=>{if(e.pointerType=='mouse'){set(pos(e));return}sx=e.clientX;sy=e.clientY;const px=pos(e);clearTimeout(tm);tm=setTimeout(()=>{act=true;set(px)},250)});
@@ -321,22 +321,29 @@ const rs=(all||[]).filter(r=>r.sz>0);
 if(!rs.length){x.fillStyle=col('--mute');x.fillText(!P?'Results will appear here.':(all&&all.length?'No battery in the charted systems.':'Tick a system in the table to chart it.'),20,30);return}
 const LG=rs.map(r=>['■ '+r.name,C[r.i]]).concat([['—— capacity',col('--mute')],['- - - throughput used',col('--mute')]]);let lx=0,ly=0;const LP=LG.map(([t])=>{const w=x.measureText(t).width;if(lx&&lx+w>W-64){lx=0;ly++}const o=[lx,ly];lx+=w+16;return o});
 const pct=r=>r.tp.map(v=>r.wk>0?v/r.wk*100:0),S=rs.map(r=>[r.cap.map(v=>v*100),pct(r)]);
-const hi=Math.max(100,...S.map(s=>Math.max(...s[1])))*1.05,lo=0,L=44,R=12,T=26+ly*16,B=44,NY=rs[0].cap.length-1,X=t=>L+(W-L-R)*t/NY,Y=v=>T+(H-T-B)*(1-(v-lo)/(hi-lo));
+const wend=r=>{const out=[],ends=[...r.reps.map(y=>y-1),Infinity];let s0=0;for(const e of ends){let end=s0+r.wterm,why='term over';const lim=Math.min(e,r.cap.length-1);
+for(let t=s0+1;t<=lim;t++){const a=t==s0+1?0:r.tp[t-1],b=r.tp[t];if(r.wk>0&&b>=r.wk){const f=t-1+(r.wk-a)/((b-a)||1);if(f<end){end=f;why='MWh used up'}break}}
+for(let t=s0+1;t<=lim;t++){const a=t==s0+1?1:r.cap[t-1],b=r.cap[t];if(b<=r.eol+1e-9){const f=t-1+(a-r.eol)/((a-b)||1);if(f<end){end=f;why='capacity floor'}break}}
+out.push({s:s0,end,why,show:end<=lim});if(e==Infinity)break;s0=e}return out},WE=rs.map(wend);
+const NL=WE.flat().filter(w=>w.show).length,TB=26+ly*16;
+const hi=Math.max(100,...S.map(s=>Math.max(...s[1])))*1.05,lo=0,L=44,R=12,T=TB+NL*15+6,B=44,NY=rs[0].cap.length-1,X=t=>L+(W-L-R)*t/NY,Y=v=>T+(H-T-B)*(1-(v-lo)/(hi-lo));
 x.fillStyle=col('--mute');x.strokeStyle=col('--line');x.lineWidth=1;
 for(let v=0;v<=hi;v+=hi>150?50:25){x.beginPath();x.moveTo(L,Y(v));x.lineTo(W-R,Y(v));x.stroke();x.textAlign='right';x.fillText(v+'%',L-6,Y(v)+4)}
 x.textAlign='center';for(let t=0;t<=NY;t+=NY>30?10:5)x.fillText(t,X(t),H-B+16);x.fillText('Years',(L+W-R)/2,H-B+32);
 // warranty markers: 100% throughput, capacity floor, term
 const r0=rs[0];x.strokeStyle=col('--ink');x.globalAlpha=.55;x.lineWidth=1;x.setLineDash([2,4]);
-x.beginPath();x.moveTo(L,Y(100));x.lineTo(W-R,Y(100));x.moveTo(L,Y(r0.eol*100));x.lineTo(W-R,Y(r0.eol*100));if(r0.wterm<=NY){x.moveTo(X(r0.wterm),T);x.lineTo(X(r0.wterm),H-B)}x.stroke();x.setLineDash([]);x.globalAlpha=1;
+x.beginPath();x.moveTo(L,Y(100));x.lineTo(W-R,Y(100));x.moveTo(L,Y(r0.eol*100));x.lineTo(W-R,Y(r0.eol*100));x.stroke();x.setLineDash([]);x.globalAlpha=1;
 x.fillStyle=col('--mute');x.textAlign='right';x.fillText('warranted throughput',W-R-4,Y(100)-5);x.fillText('capacity floor '+Math.round(r0.eol*100)+'%',W-R-4,Y(r0.eol*100)+14);
-if(r0.wterm<=NY){x.textAlign='left';x.fillText('warranty ends',X(r0.wterm)+4,H-B-6)}
 const line=(r,arr,fresh,cl,dash)=>{x.strokeStyle=cl;x.lineWidth=2.5;x.setLineDash(dash);x.beginPath();arr.forEach((v,t)=>{t?x.lineTo(X(t),Y(v)):x.moveTo(X(t),Y(v));if(r.reps.includes(t+1))x.lineTo(X(t),Y(fresh))});x.stroke();x.setLineDash([])};
 rs.forEach((r,k)=>{line(r,S[k][0],100,C[r.i],[]);line(r,S[k][1],0,C[r.i],[7,5])});
+let ln=0;rs.forEach((r,k)=>WE[k].forEach(w=>{if(!w.show)return;const xx=X(w.end);x.strokeStyle=C[r.i];x.lineWidth=1.5;x.setLineDash([4,3]);const yy=TB+8+ln++*15;x.beginPath();x.moveTo(xx,yy+4);x.lineTo(xx,H-B);x.stroke();x.setLineDash([]);
+const txt=(W<520?'':(rs.length>1?r.name+': ':''))+'warranty ends yr '+w.end.toFixed(1)+' ('+w.why+')';x.font='600 12px system-ui';const tw=x.measureText(txt).width;
+x.fillStyle=col('--card');x.globalAlpha=.85;const tx=Math.max(2,xx+5+tw>W-R?xx-5-tw:xx+5);x.fillRect(tx-2,yy-11,tw+4,15);x.globalAlpha=1;x.fillStyle=C[r.i];x.textAlign='left';x.fillText(txt,tx,yy);x.font='12px system-ui'}));
 x.textAlign='left';LG.forEach(([t,cl],k)=>{x.fillStyle=cl;x.fillText(t,L+8+LP[k][0],12+LP[k][1]*16)});
 c._t=px=>Math.max(0,Math.min(NY,Math.round((px-L)/(W-L-R)*NY)));
 if(HV.b!=null){const t=Math.min(HV.b,NY);x.strokeStyle=col('--ink');x.lineWidth=1;x.setLineDash([3,3]);x.beginPath();x.moveTo(X(t),T);x.lineTo(X(t),H-B);x.stroke();x.setLineDash([]);
 const L2=[[t?'Year '+t:'New (year 0)',null,1]];rs.forEach((r,k)=>{[0,1].forEach(j=>{x.fillStyle=C[r.i];x.beginPath();x.arc(X(t),Y(S[k][j][t]),3.5,0,7);x.fill()});
-const nm=rs.length>1?r.name+': ':'';L2.push([nm+'capacity '+Math.round(S[k][0][t])+'% ('+(r.sz*r.cap[t]).toFixed(1)+' kWh)',C[r.i]]);
+const nm=rs.length>1?r.name+': ':'',sg=WE[k].filter(w=>w.s<t).pop(),ow=sg&&t>sg.end;L2.push([nm+'capacity '+Math.round(S[k][0][t])+'% ('+(r.sz*r.cap[t]).toFixed(1)+' kWh)'+(ow?' · out of warranty':''),C[r.i]]);
 L2.push([(nm?' '.repeat(2):'')+'discharged '+(r.tp[t]/1000).toFixed(1)+' of '+(r.wk/1000).toFixed(1)+' MWh ('+Math.round(S[k][1][t])+'%)'+(r.reps.includes(t+1)?' · then replaced':''),C[r.i]])});tip(x,W,H,X(t),T,L2,col)}}
 document.getElementById('f').addEventListener('input',e=>{if(e.target.id=='file')return;clearTimeout(window._t);window._t=setTimeout(run,120)});
 $('cmp').onchange=()=>{$('cmpf').hidden=!$('cmp').checked;run()};
